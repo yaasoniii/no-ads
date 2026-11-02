@@ -1,0 +1,28 @@
+import { Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import React from 'react';
+import { Platform } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { ShareIntake } from '@/components/ShareIntake';
+import { DownloadsProvider } from '@/state/downloads';
+import { HistoryProvider } from '@/state/history';
+import { SettingsProvider } from '@/state/settings';
+import { colors } from '@/theme';
+
+export default function RootLayout() {
+  return (
+    <SafeAreaProvider>
+      <SettingsProvider>
+        <HistoryProvider>
+          <DownloadsProvider>
+            <StatusBar style="light" />
+            {/* The system share sheet only exists on phones. */}
+            {Platform.OS !== 'web' ? <ShareIntake /> : null}
+            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />
+          </DownloadsProvider>
+        </HistoryProvider>
+      </SettingsProvider>
+    </SafeAreaProvider>
+  );
+}

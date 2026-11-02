@@ -1,0 +1,72 @@
+{
+  "expo": {
+    "name": "No Ads",
+    "slug": "no-ads",
+    "scheme": "noads",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0E0F13",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.yaasoniii.noads",
+      "infoPlist": {
+        "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true },
+        "NSLocalNetworkUsageDescription": "No Ads talks to the download server you run on your home network."
+      }
+    },
+    "android": {
+      "package": "com.yaasoniii.noads",
+      "adaptiveIcon": {
+        "backgroundColor": "#0E0F13",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0E0F13",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain"
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "savePhotosPermission": "No Ads saves the videos you download to your photo library.",
+          "photosPermission": "No Ads saves the videos you download to your photo library.",
+          "granularPermissions": ["video"]
+        }
+      ],
+      [
+        "expo-sharing",
+        {
+          "android": { "enabled": true, "singleShareMimeTypes": ["text/plain"] },
+          "ios": {
+            "enabled": true,
+            "activationRule": { "supportsText": true, "supportsWebUrlWithMaxCount": 1 }
+          }
+        }
+      ],
+      [
+        "expo-build-properties",
+        { "android": { "usesCleartextTraffic": true } }
+      ],
+      "expo-secure-store"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

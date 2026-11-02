@@ -1,0 +1,16 @@
+# Run the download server:  docker compose up -d --build
+# Then in the app: Settings -> Address -> http://<this machine's LAN IP>:8000
+services:
+  noads:
+    build: ./server
+    ports:
+      - "8000:8000"
+    # Optional settings live in server/.env (copy server/.env.example). Not required.
+    env_file:
+      - path: ./server/.env
+        required: false
+    restart: unless-stopped
+    # Instagram posts that need a login: export cookies (Netscape format), then uncomment
+    # this and set NOADS_COOKIES_FILE=/run/secrets/cookies.txt in server/.env
+    # volumes:
+    #   - ./cookies.txt:/run/secrets/cookies.txt:ro
