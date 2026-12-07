@@ -1,0 +1,321 @@
+package expo.modules.noadsengine
+
+import android.content.Context
+import android.os.Bundle
+import com.yausername.ffmpeg.FFmpeg
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import expo.modules.kotlin.Promise
+import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.records.Field
+import expo.modules.kotlin.records.Record
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+
+class DownloadOptions : Record {
+  /** "video" or "audio". */
+  @Field val mode: String = "video"
+
+  /** Cap the video height (e.g. 720). Null or 0 means the best available. */
+  @Field val maxHeight: Int? = null
+
+  /** Netscape cookies.txt for posts that need a login. */
+  @Field val cookiesPath: String? = null
+}
+
+/**
+ * Runs yt-dlp (with its own Python and ffmpeg) on the phone, through youtubedl-android.
+ *
+ * Everything heavy runs on a background pool; progress goes to JS as `onProgress` events
+ * tagged with the download id.
+ */
+class NoAdsEngineModule : Module() {
+  private val pool = Executors.newCachedThreadPool()
+  private val initLock = Any()
+
+  @Volatile private var ready = false
+  @Volatile private var bundledVersion: String? = null
+
+  /** Ids cancelled before (or while) their process started. */
+  private val cancelled: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+  private val context: Context
+    get() = appContext.reactContext?.applicationContext ?: throw Exceptions.ReactContextLost()
+
+  private val workRoot: File
+    get() = File(context.cacheDir, "noads")
+
+  override fun definition() = ModuleDefinition {
+    Name("NoAdsEngine")
+    Events("onProgress")
+
+    AsyncFunction("initialize") { promise: Promise ->
+      background(promise) {
+        ensureReady()
+        versionBundle()
+      }
+    }
+
+    AsyncFunction("download") { id: String, url: String, options: DownloadOptions, promise: Promise ->
+      background(promise) { download(id, url, options) }
+    }
+
+    Function("cancel") { id: String ->
+      cancelled.add(id)
+      YoutubeDL.destroyProcessById(id)
+    }
+
+    AsyncFunction("update") { channel: String, promise: Promise ->
+      background(promise) {
+        ensureReady()
+        val target = when (channel) {
+          "nightly" -> YoutubeDL.UpdateChannel.NIGHTLY
+          else -> YoutubeDL.UpdateChannel.STABLE
+        }
+        val status = YoutubeDL.updateYoutubeDL(context, target)
+        Bundle().apply {
+          putString("status", if (status == YoutubeDL.UpdateStatus.DONE) "updated" else "up-to-date")
+          putAll(versionBundle())
+        }
+      }
+    }
+
+    AsyncFunction("cleanup") { id: String, promise: Promise ->
+      background(promise) {
+        File(workRoot, safeId(id)).deleteRecursively()
+        null
+      }
+    }
+
+    OnDestroy {
+      pool.shutdownNow()
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------
+
+  private fun ensureReady() {
+    if (ready) return
+    synchronized(initLock) {
+      if (ready) return
+      try {
+        YoutubeDL.init(context)
+        FFmpeg.init(context)
+      } catch (e: Exception) {
+        throw EngineException("ERR_INIT", "Couldn't start the downloader: ${e.message}", e)
+      }
+      ready = true
+    }
+  }
+
+  private fun versionBundle(): Bundle {
+    val updated = YoutubeDL.version(context)
+    val version = updated ?: bundledVersion ?: readBundledVersion().also { bundledVersion = it }
+    return Bundle().apply { putString("version", version) }
+  }
+
+  private fun readBundledVersion(): String? = try {
+    val request = YoutubeDLRequest(emptyList<String>()).addOption("--version")
+    YoutubeDL.execute(request, null, null).out.trim().lineSequence().firstOrNull()
+  } catch (e: Exception) {
+    null
+  }
+
+  private fun safeId(id: String) = id.replace(Regex("[^A-Za-z0-9_-]"), "_").take(64)
+
+  private fun download(id: String, url: String, options: DownloadOptions): Bundle {
+    ensureReady()
+    if (cancelled.remove(id)) throw EngineException("ERR_CANCELLED", "Cancelled")
+
+    val dir = File(workRoot, safeId(id))
+    dir.deleteRecursively()
+    dir.mkdirs()
+
+    val audio = options.mode == "audio"
+    val request = YoutubeDLRequest(url).apply {
+      addOption("-o", File(dir, "%(id).60B.%(ext)s").absolutePath)
+      addOption("--restrict-filenames")
+      addOption("--no-playlist")
+      // One item only: a profile or carousel link gives its first video, never hundreds.
+      addOption("--playlist-items", "1")
+      addOption("--no-mtime")
+      addOption("--no-part")
+      addOption("--socket-timeout", 20)
+      addOption("--retries", 3)
+      addOption("--fragment-retries", 3)
+      addOption("--concurrent-fragments", 4)
+      addOption("--newline")
+      addOption("--progress")
+      addOption("--print", "before_dl:$META %(.{id,title,uploader,channel,thumbnail,duration,extractor_key,format_id,ext})j")
+      addOption("--print", "after_move:$FILE %(filepath)s")
+      addOption(
+        "--progress-template",
+        "download:$PROGRESS %(info.format_id)s %(progress.downloaded_bytes)s %(progress.total_bytes,progress.total_bytes_estimate)s",
+      )
+      options.cookiesPath?.takeIf { File(it).isFile }?.let { addOption("--cookies", it) }
+      if (audio) {
+        addOption("-f", AUDIO_FORMAT)
+        addOption("-x")
+        addOption("--audio-format", "mp3")
+        addOption("--audio-quality", "192K")
+      } else {
+        addOption("-f", videoFormat(options.maxHeight?.takeIf { it > 0 }))
+        addOption("--merge-output-format", "mp4")
+      }
+    }
+
+    val tracker = ProgressTracker(id)
+    val errors = ArrayList<String>()
+    var meta: JSONObject? = null
+    var output: String? = null
+
+    try {
+      // stderr is merged into stdout: yt-dlp goes quiet when --print is used and sends its
+      // screen output (progress included) to stderr, and we want every line.
+      YoutubeDL.execute(request, id, true) { _, _, line ->
+        when {
+          line.startsWith(META) -> {
+            meta = runCatching { JSONObject(line.removePrefix(META).trim()) }.getOrNull()
+            meta?.let { emitMeta(id, it) }
+            tracker.expectStreams(meta?.optString("format_id"))
+          }
+          line.startsWith(FILE) -> output = line.removePrefix(FILE).trim()
+          line.startsWith(PROGRESS) -> tracker.onLine(line.removePrefix(PROGRESS).trim())
+          line.startsWith("[Merger]") || line.startsWith("[ExtractAudio]") || line.startsWith("[FixupM3u8]") ->
+            emit(id, "processing")
+          line.startsWith("ERROR:") || line.contains("] ERROR:") -> errors.add(line)
+        }
+      }
+    } catch (e: YoutubeDL.CanceledException) {
+      dir.deleteRecursively()
+      throw EngineException("ERR_CANCELLED", "Cancelled")
+    } catch (e: Exception) {
+      dir.deleteRecursively()
+      if (cancelled.remove(id)) throw EngineException("ERR_CANCELLED", "Cancelled")
+      val message = errors.lastOrNull() ?: e.message?.lineSequence()?.lastOrNull { it.isNotBlank() } ?: "The download failed."
+      throw EngineException("ERR_DOWNLOAD", message, e)
+    } finally {
+      cancelled.remove(id)
+    }
+
+    val file = output?.let(::File)?.takeIf { it.isFile }
+      ?: dir.listFiles()?.filter { it.isFile && it.extension.lowercase() in MEDIA_EXTENSIONS }?.maxByOrNull { it.length() }
+      ?: throw EngineException(
+        "ERR_DOWNLOAD",
+        errors.lastOrNull() ?: "No downloadable video found at that link.",
+      )
+
+    return Bundle().apply {
+      putString("path", file.absolutePath)
+      putDouble("size", file.length().toDouble())
+      meta?.let { m ->
+        m.optStringOrNull("title")?.let { putString("title", it) }
+        (m.optStringOrNull("uploader") ?: m.optStringOrNull("channel"))?.let { putString("uploader", it) }
+        m.optStringOrNull("thumbnail")?.let { putString("thumbnail", it) }
+        m.optStringOrNull("extractor_key")?.let { putString("extractor", it) }
+        if (m.has("duration") && !m.isNull("duration")) putDouble("duration", m.optDouble("duration"))
+      }
+    }
+  }
+
+  private fun emitMeta(id: String, m: JSONObject) {
+    sendEvent(
+      "onProgress",
+      Bundle().apply {
+        putString("id", id)
+        putString("type", "meta")
+        m.optStringOrNull("title")?.let { putString("title", it) }
+        (m.optStringOrNull("uploader") ?: m.optStringOrNull("channel"))?.let { putString("uploader", it) }
+        m.optStringOrNull("thumbnail")?.let { putString("thumbnail", it) }
+      },
+    )
+  }
+
+  private fun emit(id: String, type: String, fraction: Double? = null) {
+    sendEvent(
+      "onProgress",
+      Bundle().apply {
+        putString("id", id)
+        putString("type", type)
+        fraction?.let { putDouble("fraction", it) }
+      },
+    )
+  }
+
+  /**
+   * yt-dlp reports each stream (video, then audio) on its own, so keep per-stream byte counts
+   * and report one overall fraction instead of a bar that drops back to zero.
+   */
+  private inner class ProgressTracker(private val id: String) {
+    private val streams = LinkedHashMap<String, Pair<Double, Double>>()
+    private var expected = 1
+    private var lastSent = 0L
+
+    fun expectStreams(formatId: String?) {
+      expected = formatId?.split('+')?.size?.coerceAtLeast(1) ?: 1
+    }
+
+    fun onLine(rest: String) {
+      val parts = rest.split(' ')
+      if (parts.size < 3) return
+      val done = parts[1].toDoubleOrNull() ?: return
+      val total = parts[2].toDoubleOrNull() ?: 0.0
+      streams[parts[0]] = done to total
+      val fractions = streams.values.map { (d, t) -> if (t > 0) (d / t).coerceIn(0.0, 1.0) else 0.0 }
+      val overall = (fractions.sum() / maxOf(expected, streams.size)).coerceIn(0.0, 1.0)
+      val now = System.currentTimeMillis()
+      if (now - lastSent >= 150 || overall >= 1.0) {
+        lastSent = now
+        emit(id, "progress", overall)
+      }
+    }
+  }
+
+  private fun background(promise: Promise, work: () -> Any?) {
+    pool.execute {
+      try {
+        promise.resolve(work())
+      } catch (e: EngineException) {
+        promise.reject(e.code, e.message, e.cause)
+      } catch (e: Throwable) {
+        promise.reject("ERR_ENGINE", e.message ?: e.toString(), e)
+      }
+    }
+  }
+
+  private class EngineException(val code: String, message: String, cause: Throwable? = null) :
+    Exception(message, cause)
+
+  companion object {
+    private const val META = "NOADS_META"
+    private const val FILE = "NOADS_FILE"
+    private const val PROGRESS = "NOADS_PROGRESS"
+
+    // Prefer H.264 + AAC in an mp4: it plays everywhere and the gallery takes it as is.
+    private const val H264 = "[vcodec~='^(avc1|h264)']"
+    private const val AUDIO_FORMAT = "ba[ext=m4a]/ba/b"
+    private val MEDIA_EXTENSIONS = setOf("mp4", "mkv", "webm", "mov", "m4v", "mp3", "m4a", "aac", "opus", "ogg")
+
+    fun videoFormat(maxHeight: Int?): String {
+      val h = maxHeight?.let { "[height<=$it]" } ?: ""
+      return listOf(
+        "bv*$H264$h+ba[ext=m4a]",
+        "bv*$H264$h+ba",
+        "b$H264$h",
+        "b[ext=mp4]$h",
+        "bv*$h+ba",
+        "b$h",
+        // Nothing at or under the cap: take the best rather than fail.
+        "bv*+ba",
+        "b",
+      ).joinToString("/")
+    }
+
+    private fun JSONObject.optStringOrNull(key: String): String? =
+      if (has(key) && !isNull(key)) optString(key).takeIf { it.isNotBlank() && it != "NA" } else null
+  }
+}

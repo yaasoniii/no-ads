@@ -1,10 +1,10 @@
 import * as Haptics from 'expo-haptics';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
-import { Mode, createApiClient } from '@/lib/api';
 import { deviceOps } from '@/lib/device';
 import { DownloadCancelled, describeError, runDownload } from '@/lib/download';
-import { displayUrl, normalizeServerUrl, platformOf } from '@/lib/urls';
+import { Mode, engineAvailable, nativeEngine } from '@/lib/engine';
+import { displayUrl, platformOf } from '@/lib/urls';
 
 import { downloadsReducer, ActiveDownload } from './downloadsReducer';
 import { useHistory } from './history';
@@ -38,7 +38,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
   const { add: addToHistory } = useHistory();
   const [active, dispatch] = useReducer(downloadsReducer, []);
   const [draftUrl, setDraftUrl] = useState('');
-  const { serverUrl, apiKey } = settings;
+  const { quality, cookiesPath } = settings;
 
   const controllers = useRef(new Map<string, AbortController>());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -54,31 +54,30 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const begin = useCallback((id: string, link: string, mode: Mode): StartResult => {
-    const baseUrl = normalizeServerUrl(serverUrl);
-    if (!baseUrl) {
-      return { ok: false, reason: 'Set up your server in Settings first.' };
+    if (!engineAvailable) {
+      return { ok: false, reason: 'Downloading on the phone needs the Android app.' };
     }
     const platform = platformOf(link);
     const controller = new AbortController();
     controllers.current.set(id, controller);
     dispatch({ type: 'add', download: { id, url: link, mode, platform, phase: 'starting', fraction: 0 } });
 
-    const client = createApiClient({ baseUrl, apiKey: apiKey || null });
     runDownload({
+      id,
       url: link,
-      mode,
-      client,
+      options: { mode, quality, cookiesPath: cookiesPath || null },
+      engine: nativeEngine,
       device: deviceOps,
       signal: controller.signal,
       onProgress: (progress) => dispatch({ type: 'progress', id, progress }),
     })
-      .then(({ job, destination }) => {
+      .then(({ result, destination }) => {
         dispatch({ type: 'finished', id, destination });
         addToHistory({
           id,
           url: link,
-          title: job.title ?? displayUrl(link),
-          thumbnail: job.thumbnail,
+          title: result.title ?? displayUrl(link),
+          thumbnail: result.thumbnail ?? null,
           platform,
           mode,
           savedAt: Date.now(),
@@ -102,8 +101,8 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
         controllers.current.delete(id);
       });
     return { ok: true };
-    // Depends on the server settings, so a link shared right after they load sees the loaded values.
-  }, [serverUrl, apiKey, addToHistory]);
+    // Depends on the settings, so a link shared right after they load sees the loaded values.
+  }, [quality, cookiesPath, addToHistory]);
 
   const start = useCallback(
     (link: string, mode: Mode) => begin(`${Date.now().toString(36)}-${++counter.current}`, link, mode),

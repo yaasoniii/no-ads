@@ -1,4 +1,4 @@
-import type { Mode } from '@/lib/api';
+import type { Mode } from '@/lib/engine';
 import type { CardPhase, } from '@/lib/format';
 import type { Progress, SaveDestination } from '@/lib/download';
 import type { Platform } from '@/lib/urls';

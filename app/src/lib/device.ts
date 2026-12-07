@@ -1,24 +1,10 @@
-import { File, Paths } from 'expo-file-system';
 import * as MediaLibrary from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
 
 import { DeviceOps, SaveError } from './download';
 
-/** The real thing: files go through expo-file-system, the gallery, and the system share sheet. */
+/** The real thing: videos go to the gallery, audio to the system share sheet. */
 export const deviceOps: DeviceOps = {
-  async fetchFile({ url, headers, filename, onProgress, signal }) {
-    const destination = new File(Paths.cache, filename);
-    if (destination.exists) destination.delete();
-    const file = await File.downloadFileAsync(url, destination, {
-      headers,
-      signal,
-      onProgress: ({ bytesWritten, totalBytes }) => {
-        if (totalBytes > 0) onProgress(Math.min(1, bytesWritten / totalBytes));
-      },
-    });
-    return file.uri;
-  },
-
   async save({ uri, mode }) {
     if (mode === 'audio') {
       // Photo libraries don't take audio; the share sheet lets the user pick "Save to Files" etc.
@@ -43,14 +29,5 @@ export const deviceOps: DeviceOps = {
       throw new SaveError('Could not save the video to your gallery.', 'failed');
     }
     return 'gallery';
-  },
-
-  async remove(uri) {
-    try {
-      const file = new File(uri);
-      if (file.exists) file.delete();
-    } catch {
-      // temp file; the OS clears the cache eventually
-    }
   },
 };

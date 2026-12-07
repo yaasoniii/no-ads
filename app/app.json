@@ -10,11 +10,7 @@
     "backgroundColor": "#0E0F13",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.yaasoniii.noads",
-      "infoPlist": {
-        "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true },
-        "NSLocalNetworkUsageDescription": "No Ads talks to the download server you run on your home network."
-      }
+      "bundleIdentifier": "com.yaasoniii.noads"
     },
     "android": {
       "package": "com.yaasoniii.noads",
@@ -46,24 +42,50 @@
         {
           "savePhotosPermission": "No Ads saves the videos you download to your photo library.",
           "photosPermission": "No Ads saves the videos you download to your photo library.",
-          "granularPermissions": ["video"]
+          "granularPermissions": [
+            "video"
+          ]
         }
       ],
       [
         "expo-sharing",
         {
-          "android": { "enabled": true, "singleShareMimeTypes": ["text/plain"] },
+          "android": {
+            "enabled": true,
+            "singleShareMimeTypes": [
+              "text/plain"
+            ]
+          },
           "ios": {
             "enabled": true,
-            "activationRule": { "supportsText": true, "supportsWebUrlWithMaxCount": 1 }
+            "activationRule": {
+              "supportsText": true,
+              "supportsWebUrlWithMaxCount": 1
+            }
           }
         }
       ],
       [
         "expo-build-properties",
-        { "android": { "usesCleartextTraffic": true } }
+        {
+          "android": {
+            "useLegacyPackaging": true,
+            "buildArchs": [
+              "arm64-v8a",
+              "armeabi-v7a"
+            ]
+          }
+        }
       ],
-      "expo-secure-store"
+      [
+        "./plugins/withAbiFilters",
+        {
+          "abis": [
+            "arm64-v8a",
+            "armeabi-v7a"
+          ]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

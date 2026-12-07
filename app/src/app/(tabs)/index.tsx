@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -7,23 +6,22 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DownloadCard } from '@/components/DownloadCard';
 import { Button, Card, IconButton, PlatformIcon, Segmented } from '@/components/ui';
-import type { Mode } from '@/lib/api';
+import type { Mode } from '@/lib/engine';
 import { PLATFORM_LABEL, findLink, platformOf } from '@/lib/urls';
 import { useDownloads } from '@/state/downloads';
-import { useSettings } from '@/state/settings';
+import { useEngine } from '@/state/engine';
 import { colors, radius, space } from '@/theme';
 
 export default function DownloadScreen() {
   const insets = useSafeAreaInsets();
-  const router = useRouter();
-  const { settings, loaded } = useSettings();
+  const engine = useEngine();
   const { active, draftUrl, setDraftUrl, start, cancel, dismiss, retry } = useDownloads();
   const [mode, setMode] = useState<Mode>('video');
   const [message, setMessage] = useState<string | null>(null);
 
   const link = findLink(draftUrl);
   const platform = link ? platformOf(link) : null;
-  const needsServer = loaded && !settings.serverUrl.trim();
+  const blocked = engine.status === 'unavailable' || engine.status === 'error';
 
   const onChangeText = (text: string) => {
     setMessage(null);
@@ -73,17 +71,22 @@ export default function DownloadScreen() {
         </View>
         <Text style={styles.headline}>Paste a link.{'\n'}Keep the video.</Text>
 
-        {needsServer ? (
+        {blocked ? (
           <Card style={styles.notice}>
-            <Ionicons name="server-outline" size={22} color={colors.warn} />
+            <Ionicons name="warning-outline" size={22} color={colors.warn} />
             <View style={styles.flex}>
-              <Text style={styles.noticeTitle}>Connect your server first</Text>
+              <Text style={styles.noticeTitle}>
+                {engine.status === 'unavailable' ? 'Android only' : "The downloader couldn't start"}
+              </Text>
               <Text style={styles.noticeBody}>
-                No Ads downloads through a small server that you run. It takes a few minutes to set up.
+                {engine.status === 'unavailable'
+                  ? 'No Ads downloads on the phone itself, which needs the Android app.'
+                  : (engine.error ?? 'Restart the app and try again.')}
               </Text>
             </View>
-            <Button label="Set up" variant="secondary" onPress={() => router.navigate('/settings')} style={styles.noticeButton} />
           </Card>
+        ) : engine.status === 'starting' ? (
+          <Text style={styles.starting}>Getting the downloader ready… (the first launch takes a few seconds)</Text>
         ) : null}
 
         <Card style={styles.composer}>
@@ -116,7 +119,7 @@ export default function DownloadScreen() {
           </View>
 
           <Segmented value={mode} onChange={setMode} />
-          <Button label="Download" icon="download" onPress={submit} disabled={needsServer} />
+          <Button label="Download" icon="download" onPress={submit} disabled={blocked} />
           {message ? (
             <Text style={styles.error} accessibilityLiveRegion="polite">
               {message}
@@ -199,7 +202,7 @@ const styles = StyleSheet.create({
   notice: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderColor: colors.warn },
   noticeTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
   noticeBody: { color: colors.muted, fontSize: 13, marginTop: 2 },
-  noticeButton: { minHeight: 40, paddingHorizontal: space.md },
+  starting: { color: colors.muted, fontSize: 13 },
   tip: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   tipTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
   tipBody: { color: colors.muted, fontSize: 13, marginTop: 2, lineHeight: 18 },

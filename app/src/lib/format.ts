@@ -1,4 +1,4 @@
-import type { Mode } from './api';
+import type { Mode } from './engine';
 import type { Phase } from './download';
 import { PLATFORM_LABEL, type Platform } from './urls';
 

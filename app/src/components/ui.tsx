@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
-import type { Mode } from '@/lib/api';
+import type { Mode } from '@/lib/engine';
 import type { Platform } from '@/lib/urls';
 import { colors, radius, space } from '@/theme';
 
@@ -87,24 +87,42 @@ export function Segmented({
   value: Mode;
   onChange: (mode: Mode) => void;
 }) {
-  const options: { mode: Mode; label: string; icon: IconName }[] = [
-    { mode: 'video', label: 'Video', icon: 'videocam-outline' },
-    { mode: 'audio', label: 'Audio (MP3)', icon: 'musical-notes-outline' },
-  ];
+  return (
+    <Choices
+      value={value}
+      onChange={onChange}
+      options={[
+        { value: 'video', label: 'Video', icon: 'videocam-outline' },
+        { value: 'audio', label: 'Audio (MP3)', icon: 'musical-notes-outline' },
+      ]}
+    />
+  );
+}
+
+/** A row of mutually exclusive choices. */
+export function Choices<T extends string>({
+  value,
+  onChange,
+  options,
+}: {
+  value: T;
+  onChange: (value: T) => void;
+  options: { value: T; label: string; icon?: IconName }[];
+}) {
   return (
     <View style={styles.segmented} accessibilityRole="radiogroup">
       {options.map((o) => {
-        const selected = o.mode === value;
+        const selected = o.value === value;
         return (
           <Pressable
-            key={o.mode}
+            key={o.value}
             accessibilityRole="radio"
             accessibilityState={{ selected }}
             accessibilityLabel={o.label}
-            onPress={() => onChange(o.mode)}
+            onPress={() => onChange(o.value)}
             style={[styles.segment, selected && styles.segmentSelected]}
           >
-            <Ionicons name={o.icon} size={18} color={selected ? colors.text : colors.muted} />
+            {o.icon ? <Ionicons name={o.icon} size={18} color={selected ? colors.text : colors.muted} /> : null}
             <Text style={[styles.segmentLabel, selected && { color: colors.text }]}>{o.label}</Text>
           </Pressable>
         );

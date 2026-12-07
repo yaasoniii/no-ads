@@ -3,9 +3,6 @@ import {
   extractUrls,
   findLink,
   hostOf,
-  isInsecureRemote,
-  isLocalHost,
-  normalizeServerUrl,
   platformOf,
 } from '../urls';
 
@@ -101,52 +98,5 @@ describe('displayUrl', () => {
     const long = displayUrl('https://www.instagram.com/' + 'a'.repeat(100));
     expect(long.length).toBe(44);
     expect(long.endsWith('…')).toBe(true);
-  });
-});
-
-describe('normalizeServerUrl', () => {
-  it.each([
-    ['192.168.1.20:8000', 'http://192.168.1.20:8000'],
-    ['  192.168.1.20:8000/  ', 'http://192.168.1.20:8000'],
-    ['localhost:8000', 'http://localhost:8000'],
-    ['my-mac.local:8000', 'http://my-mac.local:8000'],
-    ['noads.example.com', 'https://noads.example.com'],
-    ['http://noads.example.com/', 'http://noads.example.com'],
-    ['https://noads.example.com///', 'https://noads.example.com'],
-    ['https://noads.example.com/base', 'https://noads.example.com/base'],
-    ['http://[::1]:8000', 'http://[::1]:8000'],
-  ])('%p -> %p', (input, expected) => {
-    expect(normalizeServerUrl(input)).toBe(expected);
-  });
-
-  it.each(['', '   ', 'two words', 'ftp://x.example', 'javascript:alert(1)', 'http://', 'https://bad host'])(
-    'rejects %p',
-    (input) => {
-      expect(normalizeServerUrl(input)).toBeNull();
-    },
-  );
-});
-
-describe('isLocalHost / isInsecureRemote', () => {
-  it.each([
-    'localhost', '127.0.0.1', '10.0.0.5', '192.168.1.20', '172.16.0.1', '172.31.255.255',
-    '169.254.1.1', '100.64.0.1', '100.127.255.255', 'mac.local', 'nas.lan', 'noads', '[::1]', 'fd00::1', 'fe80::1',
-  ])('%s is local', (host) => {
-    expect(isLocalHost(host)).toBe(true);
-  });
-
-  it.each(['8.8.8.8', '172.32.0.1', '172.15.0.1', '100.128.0.1', '192.169.1.1', 'example.com', 'noads.example.com', ''])(
-    '%s is not local',
-    (host) => {
-      expect(isLocalHost(host)).toBe(false);
-    },
-  );
-
-  it('flags only plain-http connections that leave your network', () => {
-    expect(isInsecureRemote('http://203.0.113.5:8000')).toBe(true);
-    expect(isInsecureRemote('http://noads.example.com')).toBe(true);
-    expect(isInsecureRemote('https://noads.example.com')).toBe(false);
-    expect(isInsecureRemote('http://192.168.1.20:8000')).toBe(false);
-    expect(isInsecureRemote('http://localhost:8000')).toBe(false);
   });
 });

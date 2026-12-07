@@ -1,245 +1,104 @@
-import { ApiClient, ApiError, Job } from '../api';
-import {
-  DeviceOps,
-  DownloadCancelled,
-  Progress,
-  SaveError,
-  describeError,
-  runDownload,
-} from '../download';
+import { DeviceOps, DownloadCancelled, Progress, SaveError, describeError, runDownload } from '../download';
+import { Engine, EngineError, EngineEvent, EngineResult } from '../engine';
 
-const job = (over: Partial<Job> = {}): Job => ({
-  id: 'job1', status: 'queued', progress: 0, mode: 'video', title: null, uploader: null,
-  thumbnail: null, extractor: null, duration: null, filename: null, filesize: null, error: null,
-  ...over,
-});
+type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never;
 
-function makeClient(sequence: (Job | Error)[], created: Job = job()) {
-  const queue = [...sequence];
-  const client = {
-    createJob: jest.fn(async () => created),
-    getJob: jest.fn(async () => {
-      const next = queue.shift();
-      if (!next) throw new Error('test ran out of job states');
-      if (next instanceof Error) throw next;
-      return next;
+function makeEngine(
+  events: WithoutId<EngineEvent>[] = [],
+  outcome: EngineResult | Error = { path: '/data/cache/noads/a/v.mp4', size: 10, title: 'Clip' },
+) {
+  const engine = {
+    download: jest.fn(async ({ id, onEvent }: Parameters<Engine['download']>[0]) => {
+      for (const e of events) onEvent({ id, ...e } as EngineEvent);
+      if (outcome instanceof Error) throw outcome;
+      return outcome;
     }),
-    deleteJob: jest.fn(async () => undefined),
-    fileUrl: (id: string) => `http://srv/api/jobs/${id}/file`,
-    authHeaders: () => ({ 'X-API-Key': 'k' }),
-    health: jest.fn(),
-  } satisfies ApiClient;
-  return client;
+    cleanup: jest.fn(async () => undefined),
+  } satisfies Engine;
+  return engine;
 }
 
 function makeDevice(over: Partial<DeviceOps> = {}) {
-  const device = {
-    fetchFile: jest.fn(async ({ onProgress }) => {
-      onProgress(0.5);
-      onProgress(1);
-      return 'file:///cache/noads-job1.mp4';
-    }),
-    save: jest.fn(async () => 'gallery' as const),
-    remove: jest.fn(async () => undefined),
-    ...over,
-  } as unknown as jest.Mocked<DeviceOps>;
-  return device;
+  return { save: jest.fn(async () => 'gallery' as const), ...over } as jest.Mocked<DeviceOps>;
 }
 
-const fast = { sleep: async () => undefined, pollIntervalMs: 0 };
-
-async function run(client: ApiClient, device: DeviceOps, extra: Partial<Parameters<typeof runDownload>[0]> = {}) {
+async function run(engine: Engine, device: DeviceOps, signal?: AbortSignal) {
   const updates: Progress[] = [];
   const promise = runDownload({
-    url: 'https://vm.tiktok.com/x', mode: 'video', client, device,
-    onProgress: (p) => updates.push(p), ...fast, ...extra,
+    id: 'a',
+    url: 'https://vm.tiktok.com/x',
+    options: { mode: 'video', quality: 'best' },
+    engine,
+    device,
+    signal,
+    onProgress: (p) => updates.push(p),
   });
   return { promise, updates };
 }
 
-describe('happy path', () => {
-  it('creates, polls, transfers, saves, and cleans up both ends', async () => {
-    const done = job({ status: 'done', progress: 1, title: 'Funny cat', filename: 'Funny cat.mp4' });
-    const client = makeClient([
-      job({ status: 'extracting' }),
-      job({ status: 'downloading', progress: 0.5, title: 'Funny cat', thumbnail: 'http://t/x.jpg' }),
-      done,
+describe('runDownload', () => {
+  it('downloads, saves to the gallery, and cleans up', async () => {
+    const engine = makeEngine([
+      { type: 'meta', title: 'Clip', thumbnail: 'https://t/x.jpg' },
+      { type: 'progress', fraction: 0.5 },
+      { type: 'progress', fraction: 1 },
+      { type: 'processing' },
     ]);
     const device = makeDevice();
-    const { promise, updates } = await run(client, device);
+    const { promise, updates } = await run(engine, device);
     const outcome = await promise;
 
-    expect(outcome).toEqual({ job: done, destination: 'gallery' });
-    expect(client.createJob).toHaveBeenCalledWith('https://vm.tiktok.com/x', 'video', undefined);
-    expect(device.fetchFile).toHaveBeenCalledWith(
-      expect.objectContaining({
-        url: 'http://srv/api/jobs/job1/file',
-        headers: { 'X-API-Key': 'k' },
-        filename: 'noads-job1.mp4',
-      }),
-    );
-    expect(device.save).toHaveBeenCalledWith({
-      uri: 'file:///cache/noads-job1.mp4', mode: 'video', filename: 'Funny cat.mp4',
-    });
-    expect(device.remove).toHaveBeenCalledWith('file:///cache/noads-job1.mp4');
-    expect(client.deleteJob).toHaveBeenCalledWith('job1');
-
-    const phases = updates.map((u) => u.phase);
-    expect(phases[0]).toBe('starting');
-    expect(phases).toContain('preparing');
-    expect(phases).toContain('downloading');
-    expect(phases.at(-2)).toBe('saving');
-    expect(phases.at(-1)).toBe('done');
-    // progress never goes backwards and ends at 100%
+    expect(outcome.destination).toBe('gallery');
+    expect(device.save).toHaveBeenCalledWith({ uri: 'file:///data/cache/noads/a/v.mp4', mode: 'video' });
+    expect(engine.cleanup).toHaveBeenCalledWith('a');
+    expect(updates.at(-1)).toMatchObject({ phase: 'done', fraction: 1, title: 'Clip', thumbnail: 'https://t/x.jpg' });
     const fractions = updates.map((u) => u.fraction);
-    expect(fractions).toEqual([...fractions].sort((a, b) => a - b));
-    expect(fractions.at(-1)).toBe(1);
-    // metadata is surfaced as soon as the server knows it
-    expect(updates.find((u) => u.title === 'Funny cat')?.thumbnail).toBe('http://t/x.jpg');
+    expect([...fractions].sort((x, y) => x - y)).toEqual(fractions); // never goes backwards
   });
 
-  it('uses the audio extension for audio downloads', async () => {
-    const client = makeClient([job({ status: 'done', progress: 1, mode: 'audio', filename: 'Song.mp3' })], job({ mode: 'audio' }));
-    const device = makeDevice({ save: jest.fn(async () => 'share-sheet' as const) });
-    const { promise } = await run(client, device, { mode: 'audio' });
-    const outcome = await promise;
-    expect(outcome.destination).toBe('share-sheet');
-    expect(device.fetchFile).toHaveBeenCalledWith(expect.objectContaining({ filename: 'noads-job1.mp3' }));
-  });
-
-  it('skips polling entirely if the first reply is already done', async () => {
-    const client = makeClient([], job({ status: 'done', progress: 1, filename: 'a.mp4' }));
-    const { promise } = await run(client, makeDevice());
-    await promise;
-    expect(client.getJob).not.toHaveBeenCalled();
-  });
-});
-
-describe('failures', () => {
-  it('surfaces the server-reported reason and still cleans up', async () => {
-    const client = makeClient([job({ status: 'error', error: 'This post needs a logged-in session.' })]);
+  it('passes engine failures through and still cleans up', async () => {
+    const engine = makeEngine([], new EngineError('That video is unavailable.', 'failed'));
     const device = makeDevice();
-    const { promise } = await run(client, device);
-    await expect(promise).rejects.toMatchObject({ kind: 'job_failed', message: 'This post needs a logged-in session.' });
-    expect(device.fetchFile).not.toHaveBeenCalled();
-    expect(client.deleteJob).toHaveBeenCalledWith('job1');
-  });
-
-  it('does not create a job when the server refuses the link', async () => {
-    const client = makeClient([]);
-    client.createJob.mockRejectedValue(new ApiError('Links to private or local addresses are not allowed.', 'bad_request', 400));
-    const device = makeDevice();
-    const { promise } = await run(client, device);
-    await expect(promise).rejects.toMatchObject({ kind: 'bad_request' });
-    expect(client.deleteJob).not.toHaveBeenCalled(); // nothing to clean up
-  });
-
-  it('survives a couple of network blips while polling', async () => {
-    const blip = new ApiError('offline', 'network');
-    const client = makeClient([blip, blip, job({ status: 'done', progress: 1, filename: 'a.mp4' })]);
-    const { promise } = await run(client, makeDevice());
-    await expect(promise).resolves.toBeTruthy();
-  });
-
-  it('gives up after repeated polling failures', async () => {
-    const blip = new ApiError('offline', 'network');
-    const client = makeClient([blip, blip, blip, blip, blip]);
-    const device = makeDevice();
-    const { promise } = await run(client, device);
-    await expect(promise).rejects.toMatchObject({ kind: 'network' });
-    expect(client.deleteJob).toHaveBeenCalled();
-  });
-
-  it('does not retry fatal polling errors (expired job, bad key)', async () => {
-    for (const error of [new ApiError('gone', 'not_found', 404), new ApiError('key', 'auth', 401)]) {
-      const client = makeClient([error, job({ status: 'done', filename: 'a.mp4' })]);
-      const { promise } = await run(client, makeDevice());
-      await expect(promise).rejects.toBe(error);
-      expect(client.getJob).toHaveBeenCalledTimes(1);
-    }
-  });
-
-  it('times out if the server never finishes', async () => {
-    let t = 0;
-    const client = makeClient(Array.from({ length: 50 }, () => job({ status: 'downloading', progress: 0.1 })));
-    const { promise } = await run(client, makeDevice(), { now: () => (t += 60_000), maxWaitMs: 5 * 60_000 });
-    await expect(promise).rejects.toMatchObject({ kind: 'timeout' });
-  });
-
-  it('turns a failed file transfer into a friendly network error and cleans up', async () => {
-    const client = makeClient([job({ status: 'done', progress: 1, filename: 'a.mp4' })]);
-    const device = makeDevice({ fetchFile: jest.fn(async () => { throw new Error('java.net.SocketException: boom'); }) });
-    const { promise } = await run(client, device);
-    const error = await promise.catch((e) => e);
-    expect(error).toMatchObject({ kind: 'network' });
-    expect(error.message).not.toMatch(/SocketException/);
+    const { promise } = await run(engine, device);
+    await expect(promise).rejects.toThrow('That video is unavailable.');
     expect(device.save).not.toHaveBeenCalled();
-    expect(client.deleteJob).toHaveBeenCalledWith('job1');
+    expect(engine.cleanup).toHaveBeenCalledWith('a');
   });
 
-  it('keeps the permission error and removes the temp file when saving is denied', async () => {
-    const client = makeClient([job({ status: 'done', progress: 1, filename: 'a.mp4' })]);
-    const denied = new SaveError('Allow photos access.', 'permission');
-    const device = makeDevice({ save: jest.fn(async () => { throw denied; }) });
-    const { promise } = await run(client, device);
-    await expect(promise).rejects.toBe(denied);
-    expect(device.remove).toHaveBeenCalledWith('file:///cache/noads-job1.mp4');
-    expect(client.deleteJob).toHaveBeenCalledWith('job1');
+  it('reports a save failure', async () => {
+    const device = makeDevice({ save: jest.fn(async () => Promise.reject(new SaveError('No permission', 'permission'))) });
+    const engine = makeEngine();
+    const { promise } = await run(engine, device);
+    await expect(promise).rejects.toBeInstanceOf(SaveError);
+    expect(engine.cleanup).toHaveBeenCalled();
   });
 
-  it('cleanup failures never mask the real result', async () => {
-    const client = makeClient([job({ status: 'done', progress: 1, filename: 'a.mp4' })]);
-    client.deleteJob.mockRejectedValue(new Error('server gone'));
-    const device = makeDevice({ remove: jest.fn(async () => { throw new Error('disk'); }) });
-    const { promise } = await run(client, device);
-    await expect(promise).resolves.toMatchObject({ destination: 'gallery' });
-  });
-});
-
-describe('cancellation', () => {
-  it('cancel during polling stops, deletes the server job, and throws DownloadCancelled', async () => {
+  it('turns any error after cancelling into DownloadCancelled', async () => {
     const controller = new AbortController();
-    const client = makeClient(Array.from({ length: 10 }, () => job({ status: 'downloading', progress: 0.2 })));
-    const device = makeDevice();
-    const { promise } = await run(client, device, {
-      signal: controller.signal,
-      sleep: async () => { controller.abort(); },
+    const engine = makeEngine([], new Error('process killed'));
+    engine.download.mockImplementationOnce(async () => {
+      controller.abort();
+      throw new Error('process killed');
     });
+    const { promise } = await run(engine, makeDevice(), controller.signal);
     await expect(promise).rejects.toBeInstanceOf(DownloadCancelled);
-    expect(device.fetchFile).not.toHaveBeenCalled();
-    expect(client.deleteJob).toHaveBeenCalledWith('job1');
   });
 
-  it('cancel during the file transfer cleans up the partial file', async () => {
-    const controller = new AbortController();
-    const client = makeClient([job({ status: 'done', progress: 1, filename: 'a.mp4' })]);
-    const device = makeDevice({
-      fetchFile: jest.fn(async () => { controller.abort(); throw new Error('aborted'); }),
-    });
-    const { promise } = await run(client, device, { signal: controller.signal });
-    await expect(promise).rejects.toBeInstanceOf(DownloadCancelled);
-    expect(device.save).not.toHaveBeenCalled();
-    expect(client.deleteJob).toHaveBeenCalledWith('job1');
-  });
-
-  it('an already-cancelled signal does nothing at all', async () => {
+  it('does nothing when already cancelled', async () => {
     const controller = new AbortController();
     controller.abort();
-    const client = makeClient([]);
-    const { promise } = await run(client, makeDevice(), { signal: controller.signal });
+    const engine = makeEngine();
+    const { promise } = await run(engine, makeDevice(), controller.signal);
     await expect(promise).rejects.toBeInstanceOf(DownloadCancelled);
-    expect(client.createJob).not.toHaveBeenCalled();
+    expect(engine.download).not.toHaveBeenCalled();
   });
 });
 
 describe('describeError', () => {
-  it('uses our own messages and hides everything else', () => {
-    expect(describeError(new ApiError('nope', 'server'))).toBe('nope');
-    expect(describeError(new SaveError('no perm', 'permission'))).toBe('no perm');
+  it('uses the message of errors meant for people', () => {
+    expect(describeError(new EngineError('Nope.', 'failed'))).toBe('Nope.');
+    expect(describeError(new SaveError('No room.', 'failed'))).toBe('No room.');
     expect(describeError(new DownloadCancelled())).toBe('Cancelled.');
-    expect(describeError(new Error('java.lang.NullPointerException at x.y'))).toBe(
-      'Something went wrong. Please try again.',
-    );
-    expect(describeError('weird')).toBe('Something went wrong. Please try again.');
+    expect(describeError(new TypeError('x is undefined'))).toBe('Something went wrong. Please try again.');
   });
 });
