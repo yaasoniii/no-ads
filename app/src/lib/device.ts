@@ -3,6 +3,9 @@ import * as Sharing from 'expo-sharing';
 
 import { DeviceOps, SaveError } from './download';
 
+/** The gallery album downloads are saved to. */
+const ALBUM = 'No Ads';
+
 /** The real thing: videos go to the gallery, audio to the system share sheet. */
 export const deviceOps: DeviceOps = {
   async save({ uri, mode }) {
@@ -24,10 +27,26 @@ export const deviceOps: DeviceOps = {
       );
     }
     try {
-      await MediaLibrary.Asset.create(uri);
+      await saveToAlbum(uri);
     } catch {
-      throw new SaveError('Could not save the video to your gallery.', 'failed');
+      // The album is a nicety: never lose the video over it.
+      await MediaLibrary.Asset.create(uri).catch(() => {
+        throw new SaveError('Could not save the video to your gallery.', 'failed');
+      });
     }
     return 'gallery';
   },
 };
+
+/**
+ * Into a "No Ads" album (on Android: Pictures/No Ads/), not loose in DCIM. Look it up first
+ * so every download lands in the same album; it's created with the first video.
+ */
+async function saveToAlbum(uri: string): Promise<void> {
+  const album = await MediaLibrary.Album.get(ALBUM).catch(() => null);
+  if (album) {
+    await MediaLibrary.Asset.create(uri, album);
+  } else {
+    await MediaLibrary.Album.create(ALBUM, [uri]);
+  }
+}

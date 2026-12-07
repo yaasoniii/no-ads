@@ -96,6 +96,8 @@ login. Using a throwaway account is safer than your main one.
 ## Things worth knowing
 
 - **App size.** The APK is large (Python + ffmpeg + yt-dlp for ARM phones, ~100 MB).
+- **Where videos go.** A **No Ads** album in your gallery (the `Pictures/No Ads` folder on the
+  phone).
 - **Carousels and profiles.** A link to a carousel downloads its **first** item. A profile or
   playlist link downloads its first video. It never queues dozens of downloads.
 - **Audio.** *Audio (MP3)* converts the sound track. Phones don't keep audio in the gallery, so it
