@@ -2,6 +2,7 @@ package expo.modules.noadsengine
 
 import android.content.Context
 import android.os.Bundle
+import android.util.Log
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -105,8 +106,10 @@ class NoAdsEngineModule : Module() {
       try {
         YoutubeDL.init(context)
         FFmpeg.init(context)
-      } catch (e: Exception) {
-        throw EngineException("ERR_INIT", "Couldn't start the downloader: ${e.message}", e)
+      } catch (e: Throwable) {
+        Log.e(TAG, "Engine init failed", e)
+        val root = generateSequence(e) { it.cause }.last()
+        throw EngineException("ERR_INIT", "Couldn't start the downloader: ${root.message ?: root}", e)
       }
       ready = true
     }
@@ -282,6 +285,7 @@ class NoAdsEngineModule : Module() {
       } catch (e: EngineException) {
         promise.reject(e.code, e.message, e.cause)
       } catch (e: Throwable) {
+        Log.e(TAG, "Engine call failed", e)
         promise.reject("ERR_ENGINE", e.message ?: e.toString(), e)
       }
     }
@@ -291,6 +295,7 @@ class NoAdsEngineModule : Module() {
     Exception(message, cause)
 
   companion object {
+    private const val TAG = "NoAdsEngine"
     private const val META = "NOADS_META"
     private const val FILE = "NOADS_FILE"
     private const val PROGRESS = "NOADS_PROGRESS"

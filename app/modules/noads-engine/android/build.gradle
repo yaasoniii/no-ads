@@ -11,6 +11,8 @@ def youtubedlVersion = '0.18.1'
 android {
   namespace "expo.modules.noadsengine"
   defaultConfig {
+    // R8 keep rules for youtubedl-android and its dependencies; see consumer-rules.pro.
+    consumerProguardFiles 'consumer-rules.pro'
     versionCode 1
     versionName '0.1.0'
   }
