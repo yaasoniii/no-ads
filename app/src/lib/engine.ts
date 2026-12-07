@@ -99,6 +99,12 @@ export async function updateEngine(
   }
 }
 
+/** Copy a finished file into Download/No Ads (Android 10+). Resolves to its content:// URI. */
+export async function saveToDownloads(path: string, name: string): Promise<string> {
+  if (!NoAdsEngine) throw new EngineError('Saving to Downloads needs Android.', 'unavailable');
+  return NoAdsEngine.saveToDownloads(path, name);
+}
+
 function errorMessage(error: unknown): string | null {
   return error instanceof Error && error.message ? error.message : null;
 }

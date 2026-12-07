@@ -25,12 +25,15 @@ export class SaveError extends Error {
   }
 }
 
-export type SaveDestination = 'gallery' | 'share-sheet';
+export type SaveDestination = 'gallery' | 'downloads' | 'share-sheet';
 
 /** Everything that touches the phone's gallery. Injected so the pipeline can be tested without a device. */
 export interface DeviceOps {
-  /** Put the file where the user can use it. Video goes to the gallery, audio to the share sheet. */
-  save(args: { uri: string; mode: Mode }): Promise<SaveDestination>;
+  /**
+   * Put the file where the user can use it: video in the gallery, audio in Downloads (or the
+   * share sheet where that isn't possible). `title` names the saved audio file.
+   */
+  save(args: { uri: string; mode: Mode; title?: string | null }): Promise<SaveDestination>;
 }
 
 export interface RunOptions {
@@ -99,7 +102,7 @@ export async function runDownload(run: RunOptions): Promise<Outcome> {
 
     throwIfCancelled();
     report('saving', 0.97);
-    const destination = await device.save({ uri: toUri(result.path), mode: options.mode });
+    const destination = await device.save({ uri: toUri(result.path), mode: options.mode, title: meta.title });
     report('done', 1);
     return { result, destination };
   } catch (error) {

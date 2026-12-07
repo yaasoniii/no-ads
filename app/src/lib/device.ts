@@ -2,15 +2,22 @@ import * as MediaLibrary from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
 
 import { DeviceOps, SaveError } from './download';
+import { saveToDownloads } from './engine';
 
 /** The gallery album downloads are saved to. */
 const ALBUM = 'No Ads';
 
-/** The real thing: videos go to the gallery, audio to the system share sheet. */
+/** The real thing: videos go to the gallery, audio to Downloads. */
 export const deviceOps: DeviceOps = {
-  async save({ uri, mode }) {
+  async save({ uri, mode, title }) {
     if (mode === 'audio') {
-      // Photo libraries don't take audio; the share sheet lets the user pick "Save to Files" etc.
+      // Photo libraries don't take audio: it goes to Download/No Ads, named after the video.
+      try {
+        await saveToDownloads(uri, title?.trim() || 'audio');
+        return 'downloads';
+      } catch {
+        // Older Android, or MediaStore refused: let the user pick where it goes.
+      }
       if (!(await Sharing.isAvailableAsync())) {
         throw new SaveError("Sharing isn't available on this device.", 'unavailable');
       }

@@ -1,7 +1,13 @@
 package expo.modules.noadsengine
 
+import android.content.ContentValues
 import android.content.Context
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.webkit.MimeTypeMap
 import android.util.Log
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -92,6 +98,10 @@ class NoAdsEngineModule : Module() {
       }
     }
 
+    AsyncFunction("saveToDownloads") { path: String, name: String, promise: Promise ->
+      background(promise) { saveToDownloads(path, name) }
+    }
+
     OnDestroy {
       pool.shutdownNow()
     }
@@ -126,6 +136,44 @@ class NoAdsEngineModule : Module() {
     YoutubeDL.execute(request, null, null).out.trim().lineSequence().firstOrNull()
   } catch (e: Exception) {
     null
+  }
+
+  /**
+   * Copy a finished file into Download/No Ads through MediaStore, so it shows in Files
+   * (Downloads, and Audio for an mp3) and in music apps. Needs no permission on Android 10+;
+   * older versions get ERR_UNSUPPORTED and the app falls back to the share sheet.
+   * Returns the new content:// URI. MediaStore adds " (1)" etc. if the name is taken.
+   */
+  private fun saveToDownloads(path: String, name: String): String {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      throw EngineException("ERR_UNSUPPORTED", "Saving to Downloads needs Android 10 or newer.")
+    }
+    val source = File(if (path.startsWith("file://")) Uri.parse(path).path ?: path else path)
+    if (!source.isFile) throw EngineException("ERR_SAVE", "The downloaded file is missing.")
+
+    val ext = source.extension.lowercase()
+    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+    val base = name.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), "_").trim().trim('.').take(100)
+      .ifBlank { source.nameWithoutExtension }
+
+    val resolver = context.contentResolver
+    val values = ContentValues().apply {
+      put(MediaStore.MediaColumns.DISPLAY_NAME, "$base.$ext")
+      put(MediaStore.MediaColumns.MIME_TYPE, mime)
+      put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/No Ads")
+      put(MediaStore.MediaColumns.IS_PENDING, 1)
+    }
+    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+      ?: throw EngineException("ERR_SAVE", "Couldn't create the file in Downloads.")
+    try {
+      resolver.openOutputStream(uri)?.use { out -> source.inputStream().use { it.copyTo(out) } }
+        ?: throw EngineException("ERR_SAVE", "Couldn't write the file to Downloads.")
+      resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+    } catch (e: Exception) {
+      resolver.delete(uri, null, null)
+      throw e
+    }
+    return uri.toString()
   }
 
   private fun safeId(id: String) = id.replace(Regex("[^A-Za-z0-9_-]"), "_").take(64)

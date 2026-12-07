@@ -1,5 +1,5 @@
 import type { Mode } from './engine';
-import type { Phase } from './download';
+import type { Phase, SaveDestination } from './download';
 import { PLATFORM_LABEL, type Platform } from './urls';
 
 export type CardPhase = Phase | 'error';
@@ -10,7 +10,7 @@ export function statusText(args: {
   fraction: number;
   platform: Platform;
   mode: Mode;
-  destination?: 'gallery' | 'share-sheet';
+  destination?: SaveDestination;
   error?: string;
 }): string {
   const { phase, fraction, platform, mode, destination, error } = args;
@@ -23,8 +23,9 @@ export function statusText(args: {
     case 'downloading':
       return `Downloading · ${pct}`;
     case 'saving':
-      return mode === 'audio' ? 'Almost there…' : 'Saving to your gallery…';
+      return mode === 'audio' ? 'Saving to Downloads…' : 'Saving to your gallery…';
     case 'done':
+      if (destination === 'downloads') return 'Saved to Downloads';
       return destination === 'share-sheet' ? 'Audio ready' : 'Saved to your gallery';
     case 'error':
       return error ?? 'Something went wrong.';

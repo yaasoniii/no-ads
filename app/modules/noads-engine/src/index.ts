@@ -27,6 +27,8 @@ interface NoAdsEngineNative {
   cancel(id: string): boolean;
   update(channel: 'stable' | 'nightly'): Promise<{ status: 'updated' | 'up-to-date'; version: string | null }>;
   cleanup(id: string): Promise<void>;
+  /** Copy a file into Download/No Ads (Android 10+). Resolves to its content:// URI. */
+  saveToDownloads(path: string, name: string): Promise<string>;
   addListener(event: 'onProgress', listener: (event: EngineEvent) => void): EventSubscription;
 }
 

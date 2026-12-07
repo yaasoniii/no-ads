@@ -49,7 +49,7 @@ describe('runDownload', () => {
     const outcome = await promise;
 
     expect(outcome.destination).toBe('gallery');
-    expect(device.save).toHaveBeenCalledWith({ uri: 'file:///data/cache/noads/a/v.mp4', mode: 'video' });
+    expect(device.save).toHaveBeenCalledWith(expect.objectContaining({ uri: 'file:///data/cache/noads/a/v.mp4', mode: 'video' }));
     expect(engine.cleanup).toHaveBeenCalledWith('a');
     expect(updates.at(-1)).toMatchObject({ phase: 'done', fraction: 1, title: 'Clip', thumbnail: 'https://t/x.jpg' });
     const fractions = updates.map((u) => u.fraction);

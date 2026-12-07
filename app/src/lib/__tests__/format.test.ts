@@ -8,9 +8,10 @@ describe('statusText', () => {
     expect(statusText({ ...base, phase: 'preparing', platform: 'instagram' })).toBe('Fetching from Instagram…');
     expect(statusText({ ...base, phase: 'downloading', fraction: 0.456 })).toBe('Downloading · 46%');
     expect(statusText({ ...base, phase: 'saving' })).toBe('Saving to your gallery…');
-    expect(statusText({ ...base, phase: 'saving', mode: 'audio' })).toBe('Almost there…');
+    expect(statusText({ ...base, phase: 'saving', mode: 'audio' })).toBe('Saving to Downloads…');
     expect(statusText({ ...base, phase: 'done', destination: 'gallery' })).toBe('Saved to your gallery');
     expect(statusText({ ...base, phase: 'done', destination: 'share-sheet', mode: 'audio' })).toBe('Audio ready');
+    expect(statusText({ ...base, phase: 'done', destination: 'downloads', mode: 'audio' })).toBe('Saved to Downloads');
     expect(statusText({ ...base, phase: 'error', error: 'Private video.' })).toBe('Private video.');
     expect(statusText({ ...base, phase: 'error' })).toBe('Something went wrong.');
   });
