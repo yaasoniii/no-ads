@@ -18,3 +18,7 @@ node_modules/
 # Misc
 .DS_Store
 *.log
+
+# Android Studio: share only the run configurations
+.idea/*
+!.idea/runConfigurations/
