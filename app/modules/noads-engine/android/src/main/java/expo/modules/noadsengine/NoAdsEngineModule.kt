@@ -210,9 +210,10 @@ class NoAdsEngineModule : Module() {
       options.cookiesPath?.takeIf { File(it).isFile }?.let { addOption("--cookies", it) }
       if (audio) {
         addOption("-f", AUDIO_FORMAT)
+        addOption("-S", AUDIO_SORT)
         addOption("-x")
         addOption("--audio-format", "mp3")
-        addOption("--audio-quality", "192K")
+        addOption("--audio-quality", "320K")
       } else {
         addOption("-f", VIDEO_FORMAT)
         addOption("-S", videoSort(options.maxHeight?.takeIf { it > 0 }))
@@ -349,7 +350,16 @@ class NoAdsEngineModule : Module() {
     private const val FILE = "NOADS_FILE"
     private const val PROGRESS = "NOADS_PROGRESS"
 
-    private const val AUDIO_FORMAT = "ba[ext=m4a]/ba/b"
+    /**
+     * The best audio-only stream, or the best file with sound when there's none (TikTok and
+     * most Instagram posts). "Best" is the highest bitrate, then sample rate: preferring m4a
+     * picked a 128k AAC over a 160k Opus on sites that offer both.
+     *
+     * The MP3 is encoded at 320k, the most MP3 allows. The sources are usually ~128k AAC, so
+     * re-encoding can't add detail, but at 320k it loses as little as possible on the way.
+     */
+    private const val AUDIO_FORMAT = "ba/b"
+    private const val AUDIO_SORT = "abr,asr"
     private val MEDIA_EXTENSIONS = setOf("mp4", "mkv", "webm", "mov", "m4v", "mp3", "m4a", "aac", "opus", "ogg")
 
     // Best video + best audio (AAC first, so the mp4 merge doesn't re-encode), or the best

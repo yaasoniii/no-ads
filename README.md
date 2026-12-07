@@ -100,7 +100,7 @@ login. Using a throwaway account is safer than your main one.
   phone).
 - **Carousels and profiles.** A link to a carousel downloads its **first** item. A profile or
   playlist link downloads its first video. It never queues dozens of downloads.
-- **Audio.** *Audio (MP3)* converts the sound track and saves it to **Download/No Ads**, named
+- **Audio.** *Audio (MP3)* converts the sound track (best available source, 320 kbps MP3) and saves it to **Download/No Ads**, named
   after the video. It shows in My Files (Downloads and Audio files) and in music apps. On
   Android 9 and older it opens the share sheet instead.
 - **Privacy.** Links go only from your phone to the site. There is no account, analytics, or
