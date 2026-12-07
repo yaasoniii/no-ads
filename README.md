@@ -74,7 +74,7 @@ and tap **Download**, or share a video straight to No Ads from TikTok/Instagram.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Video quality | Best | Highest resolution to fetch (Best, 1080p, 720p, 480p). Falls back to the best available if nothing that small is offered. |
+| Video quality | Best | Highest resolution to fetch (Best, 1080p, 720p, 480p), measured on the short side, so 720p is 720×1280 for a vertical video. If nothing that small is offered, you get the smallest size there is. On Best, resolution comes first and H.264 is preferred only at equal size, so some videos arrive as H.265 or VP9 (both play on any recent phone). |
 | Update now | | Fetch the newest yt-dlp. **Try this first whenever downloads start failing.** |
 | Update automatically | On | Check for a newer yt-dlp about once a day, a few seconds after launch. |
 | Update channel | Stable | *Nightly* gets site fixes days sooner, with slightly more risk. |

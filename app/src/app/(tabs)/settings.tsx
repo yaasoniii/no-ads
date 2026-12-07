@@ -108,7 +108,7 @@ function SettingsForm() {
           <Choices value={settings.quality} onChange={(quality) => update({ quality })} options={QUALITY_OPTIONS} />
           <Text style={styles.help}>
             The highest resolution to fetch. Lower saves data and space; if a video isn&apos;t offered that small, you get
-            the best available.
+            the smallest size it has.
           </Text>
         </Card>
       </View>

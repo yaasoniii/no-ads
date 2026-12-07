@@ -166,7 +166,8 @@ class NoAdsEngineModule : Module() {
         addOption("--audio-format", "mp3")
         addOption("--audio-quality", "192K")
       } else {
-        addOption("-f", videoFormat(options.maxHeight?.takeIf { it > 0 }))
+        addOption("-f", VIDEO_FORMAT)
+        addOption("-S", videoSort(options.maxHeight?.takeIf { it > 0 }))
         addOption("--merge-output-format", "mp4")
       }
     }
@@ -300,24 +301,26 @@ class NoAdsEngineModule : Module() {
     private const val FILE = "NOADS_FILE"
     private const val PROGRESS = "NOADS_PROGRESS"
 
-    // Prefer H.264 + AAC in an mp4: it plays everywhere and the gallery takes it as is.
-    private const val H264 = "[vcodec~='^(avc1|h264)']"
     private const val AUDIO_FORMAT = "ba[ext=m4a]/ba/b"
     private val MEDIA_EXTENSIONS = setOf("mp4", "mkv", "webm", "mov", "m4v", "mp3", "m4a", "aac", "opus", "ogg")
 
-    fun videoFormat(maxHeight: Int?): String {
-      val h = maxHeight?.let { "[height<=$it]" } ?: ""
-      return listOf(
-        "bv*$H264$h+ba[ext=m4a]",
-        "bv*$H264$h+ba",
-        "b$H264$h",
-        "b[ext=mp4]$h",
-        "bv*$h+ba",
-        "b$h",
-        // Nothing at or under the cap: take the best rather than fail.
-        "bv*+ba",
-        "b",
-      ).joinToString("/")
+    // Best video + best audio (AAC first, so the mp4 merge doesn't re-encode), or the best
+    // single file. Which "best" is decided by the sort below.
+    private const val VIDEO_FORMAT = "bv*+ba[ext=m4a]/bv*+ba/b"
+
+    /**
+     * Rank by resolution first, then frame rate; the codec only breaks ties (H.264 where
+     * it's on offer at the same size, since it plays everywhere), then bitrate.
+     *
+     * Ranking H.264 first instead loses quality: TikTok offers 720p/1080p only as H.265, and
+     * Instagram's 1080p is VP9-only DASH, so an H.264-first rule fell back to 540p/720p.
+     *
+     * `res` is the shorter side, so a 720p cap gives 720x1280 for a vertical video (not
+     * 406x720), and when nothing is that small yt-dlp takes the smallest available.
+     */
+    fun videoSort(maxHeight: Int?): String {
+      val res = maxHeight?.let { "res:$it" } ?: "res"
+      return "$res,fps,vcodec:h264,br"
     }
 
     private fun JSONObject.optStringOrNull(key: String): String? =
