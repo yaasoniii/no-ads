@@ -1,15 +1,18 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React from 'react';
-import { Alert, FlatList, Image, StyleSheet, Text, View } from 'react-native';
+import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Card, IconButton, PlatformIcon } from '@/components/ui';
+import { Card, IconButton, PlatformIcon, usePressScale } from '@/components/ui';
 import { timeAgo } from '@/lib/format';
+import { openSaved } from '@/lib/openSaved';
 import { PLATFORM_LABEL, displayUrl } from '@/lib/urls';
 import { useDownloads } from '@/state/downloads';
 import { useHistory } from '@/state/history';
 import type { HistoryItem } from '@/state/storage';
+import { fadeIn, reflow, rise } from '@/motion';
 import { colors, radius, space } from '@/theme';
 
 export default function HistoryScreen() {
@@ -30,24 +33,60 @@ export default function HistoryScreen() {
     ]);
 
   return (
-    <FlatList
+    <Animated.FlatList
       data={items}
+      itemLayoutAnimation={reflow}
       keyExtractor={(item) => item.id}
       contentContainerStyle={[styles.content, { paddingTop: insets.top + space.lg }]}
       ListHeaderComponent={
-        <View style={styles.header}>
+        <Animated.View entering={rise(0)} style={styles.header}>
           <Text style={styles.title}>History</Text>
           {items.length > 0 ? <IconButton icon="trash-outline" label="Clear history" onPress={confirmClear} /> : null}
-        </View>
+        </Animated.View>
       }
       ListEmptyComponent={
-        <View style={styles.empty}>
+        <Animated.View entering={fadeIn} style={styles.empty}>
           <Ionicons name="time-outline" size={44} color={colors.muted} />
           <Text style={styles.emptyTitle}>Nothing here yet</Text>
-          <Text style={styles.emptyBody}>Videos you download will show up here so you can grab them again.</Text>
-        </View>
+          <Text style={styles.emptyBody}>Videos and songs you download show up here. Tap one to play it.</Text>
+        </Animated.View>
       }
       renderItem={({ item }) => (
+        <HistoryRow
+          item={item}
+          onOpen={() => openSaved(item.fileUri, () => again(item))}
+          onAgain={() => again(item)}
+          onRemove={() => remove(item.id)}
+        />
+      )}
+      ItemSeparatorComponent={() => <View style={{ height: space.md }} />}
+    />
+  );
+}
+
+function HistoryRow({
+  item,
+  onOpen,
+  onAgain,
+  onRemove,
+}: {
+  item: HistoryItem;
+  onOpen: () => void;
+  onAgain: () => void;
+  onRemove: () => void;
+}) {
+  const press = usePressScale();
+  const audio = item.mode === 'audio';
+  return (
+    <Animated.View style={press.style}>
+      <Pressable
+        onPress={onOpen}
+        onPressIn={press.onPressIn}
+        onPressOut={press.onPressOut}
+        pressRetentionOffset={20}
+        accessibilityRole="button"
+        accessibilityLabel={`${audio ? 'Play' : 'Open'} ${item.title || displayUrl(item.url)}`}
+      >
         <Card style={styles.row}>
           <View style={styles.thumb}>
             {item.thumbnail ? (
@@ -55,21 +94,23 @@ export default function HistoryScreen() {
             ) : (
               <PlatformIcon platform={item.platform} size={22} />
             )}
+            <View style={styles.badge}>
+              <Ionicons name={audio ? 'musical-notes' : 'play'} size={14} color={colors.text} />
+            </View>
           </View>
           <View style={styles.body}>
             <Text style={styles.itemTitle} numberOfLines={2}>
               {item.title || displayUrl(item.url)}
             </Text>
             <Text style={styles.meta} numberOfLines={1}>
-              {PLATFORM_LABEL[item.platform]} · {item.mode === 'audio' ? 'Audio' : 'Video'} · {timeAgo(item.savedAt)}
+              {PLATFORM_LABEL[item.platform]} · {audio ? 'Audio' : 'Video'} · {timeAgo(item.savedAt)}
             </Text>
           </View>
-          <IconButton icon="refresh" label="Download again" onPress={() => again(item)} color={colors.text} />
-          <IconButton icon="close" label="Remove from history" onPress={() => remove(item.id)} />
+          <IconButton icon="refresh" label="Download again" onPress={onAgain} color={colors.text} />
+          <IconButton icon="close" label="Remove from history" onPress={onRemove} />
         </Card>
-      )}
-      ItemSeparatorComponent={() => <View style={{ height: space.md }} />}
-    />
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -86,6 +127,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+  },
+  badge: {
+    position: 'absolute',
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(14, 15, 19, 0.6)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   body: { flex: 1, gap: 2, marginLeft: space.xs },
   itemTitle: { color: colors.text, fontSize: 15, fontWeight: '600' },

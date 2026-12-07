@@ -1,4 +1,4 @@
-import { formatDuration, statusText, timeAgo } from '../format';
+import { WARMUP_SHARE, barFraction, formatDuration, isWarmingUp, statusText, timeAgo } from '../format';
 
 describe('statusText', () => {
   const base = { fraction: 0, platform: 'tiktok' as const, mode: 'video' as const };
@@ -6,7 +6,7 @@ describe('statusText', () => {
     expect(statusText({ ...base, phase: 'starting' })).toBe('Starting…');
     expect(statusText({ ...base, phase: 'preparing' })).toBe('Fetching from TikTok…');
     expect(statusText({ ...base, phase: 'preparing', platform: 'instagram' })).toBe('Fetching from Instagram…');
-    expect(statusText({ ...base, phase: 'downloading', fraction: 0.456 })).toBe('Downloading · 46%');
+    expect(statusText({ ...base, phase: 'downloading', fraction: 0.456 })).toBe('Downloading · 55%');
     expect(statusText({ ...base, phase: 'saving' })).toBe('Saving to your gallery…');
     expect(statusText({ ...base, phase: 'saving', mode: 'audio' })).toBe('Saving to Downloads…');
     expect(statusText({ ...base, phase: 'done', destination: 'gallery' })).toBe('Saved to your gallery');
@@ -17,7 +17,24 @@ describe('statusText', () => {
   });
   it('clamps silly fractions', () => {
     expect(statusText({ ...base, phase: 'downloading', fraction: 7 })).toBe('Downloading · 100%');
-    expect(statusText({ ...base, phase: 'downloading', fraction: -1 })).toBe('Downloading · 0%');
+    expect(statusText({ ...base, phase: 'downloading', fraction: -1 })).toBe('Downloading · 18%');
+  });
+});
+
+describe('barFraction', () => {
+  it('starts where the warm-up ends and fills the rest with real progress', () => {
+    expect(barFraction(0)).toBe(WARMUP_SHARE);
+    expect(barFraction(1)).toBe(1);
+    expect(barFraction(0.5)).toBeCloseTo(WARMUP_SHARE + (1 - WARMUP_SHARE) / 2);
+    expect(barFraction(-1)).toBe(WARMUP_SHARE);
+    expect(barFraction(2)).toBe(1);
+  });
+
+  it('warms up only before the site answers', () => {
+    expect(isWarmingUp('starting')).toBe(true);
+    expect(isWarmingUp('preparing')).toBe(true);
+    expect(isWarmingUp('downloading')).toBe(false);
+    expect(isWarmingUp('done')).toBe(false);
   });
 });
 

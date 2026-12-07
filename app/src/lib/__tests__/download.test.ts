@@ -19,7 +19,10 @@ function makeEngine(
 }
 
 function makeDevice(over: Partial<DeviceOps> = {}) {
-  return { save: jest.fn(async () => 'gallery' as const), ...over } as jest.Mocked<DeviceOps>;
+  return {
+    save: jest.fn(async () => ({ destination: 'gallery' as const, fileUri: 'content://media/external/video/media/7' })),
+    ...over,
+  } as jest.Mocked<DeviceOps>;
 }
 
 async function run(engine: Engine, device: DeviceOps, signal?: AbortSignal) {
@@ -49,6 +52,7 @@ describe('runDownload', () => {
     const outcome = await promise;
 
     expect(outcome.destination).toBe('gallery');
+    expect(outcome.fileUri).toBe('content://media/external/video/media/7');
     expect(device.save).toHaveBeenCalledWith(expect.objectContaining({ uri: 'file:///data/cache/noads/a/v.mp4', mode: 'video' }));
     expect(engine.cleanup).toHaveBeenCalledWith('a');
     expect(updates.at(-1)).toMatchObject({ phase: 'done', fraction: 1, title: 'Clip', thumbnail: 'https://t/x.jpg' });

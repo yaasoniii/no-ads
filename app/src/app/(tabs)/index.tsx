@@ -1,15 +1,19 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
-import React, { useState } from 'react';
+import * as Haptics from 'expo-haptics';
+import React, { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DownloadCard } from '@/components/DownloadCard';
 import { Button, Card, IconButton, PlatformIcon, Segmented } from '@/components/ui';
 import type { Mode } from '@/lib/engine';
+import { openSaved } from '@/lib/openSaved';
 import { PLATFORM_LABEL, findLink, platformOf } from '@/lib/urls';
 import { useDownloads } from '@/state/downloads';
 import { useEngine } from '@/state/engine';
+import { EASE_OUT, cardExit, fadeIn, fadeOut, pop, reflow, rise } from '@/motion';
 import { colors, radius, space } from '@/theme';
 
 export default function DownloadScreen() {
@@ -22,6 +26,15 @@ export default function DownloadScreen() {
   const link = findLink(draftUrl);
   const platform = link ? platformOf(link) : null;
   const blocked = engine.status === 'unavailable' || engine.status === 'error';
+
+  // The link box lights up the moment it holds a link.
+  const linked = useSharedValue(0);
+  useEffect(() => {
+    linked.set(withTiming(link ? 1 : 0, { duration: 200, easing: EASE_OUT }));
+  }, [link, linked]);
+  const inputStyle = useAnimatedStyle(() => ({
+    borderColor: interpolateColor(linked.get(), [0, 1], [colors.border, colors.accent]),
+  }));
 
   const onChangeText = (text: string) => {
     setMessage(null);
@@ -49,6 +62,7 @@ export default function DownloadScreen() {
     }
     const result = start(link, mode);
     if (result.ok) {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
       setDraftUrl('');
       setMessage(null);
     } else {
@@ -63,13 +77,13 @@ export default function DownloadScreen() {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       >
-        <View style={styles.brandRow}>
+        <Animated.View entering={rise(0)} style={styles.brandRow}>
           <View style={styles.logo}>
             <Ionicons name="arrow-down" size={20} color={colors.onAccent} />
           </View>
           <Text style={styles.brand}>No Ads</Text>
-        </View>
-        <Text style={styles.headline}>Paste a link.{'\n'}Keep the video.</Text>
+        </Animated.View>
+        <Animated.Text entering={rise(1)} style={styles.headline}>Paste a link.{'\n'}Keep the video.</Animated.Text>
 
         {blocked ? (
           <Card style={styles.notice}>
@@ -89,43 +103,51 @@ export default function DownloadScreen() {
           <Text style={styles.starting}>Getting the downloader ready… (the first launch takes a few seconds)</Text>
         ) : null}
 
-        <Card style={styles.composer}>
-          <View style={styles.inputRow}>
-            <TextInput
-              value={draftUrl}
-              onChangeText={onChangeText}
-              onSubmitEditing={submit}
-              placeholder="Paste a TikTok or Instagram link"
-              placeholderTextColor={colors.muted}
-              style={styles.input}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-              returnKeyType="go"
-              accessibilityLabel="Video link"
-            />
-            {draftUrl ? <IconButton icon="close-circle" label="Clear link" onPress={() => onChangeText('')} /> : null}
-          </View>
+        <Animated.View entering={rise(2)}>
+          <Card style={styles.composer}>
+            <Animated.View style={[styles.inputRow, inputStyle]}>
+              <TextInput
+                value={draftUrl}
+                onChangeText={onChangeText}
+                onSubmitEditing={submit}
+                placeholder="Paste a TikTok or Instagram link"
+                placeholderTextColor={colors.muted}
+                style={styles.input}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+                returnKeyType="go"
+                accessibilityLabel="Video link"
+              />
+              {draftUrl ? (
+                <Animated.View entering={fadeIn} exiting={fadeOut}>
+                  <IconButton icon="close-circle" label="Clear link" onPress={() => onChangeText('')} />
+                </Animated.View>
+              ) : null}
+            </Animated.View>
 
-          <View style={styles.hintRow}>
-            {platform ? (
-              <View style={styles.chip}>
-                <PlatformIcon platform={platform} size={16} color={colors.accent} />
-                <Text style={styles.chipText}>{platform === 'other' ? 'Link found' : `${PLATFORM_LABEL[platform]} link`}</Text>
-              </View>
-            ) : (
-              <Button label="Paste" icon="clipboard-outline" variant="secondary" onPress={paste} style={styles.pasteButton} />
-            )}
-          </View>
+            <View style={styles.hintRow}>
+              {platform ? (
+                <Animated.View key="chip" entering={pop} style={styles.chip}>
+                  <PlatformIcon platform={platform} size={16} color={colors.accent} />
+                  <Text style={styles.chipText}>{platform === 'other' ? 'Link found' : `${PLATFORM_LABEL[platform]} link`}</Text>
+                </Animated.View>
+              ) : (
+                <Animated.View key="paste" entering={fadeIn}>
+                  <Button label="Paste" icon="clipboard-outline" variant="secondary" onPress={paste} style={styles.pasteButton} />
+                </Animated.View>
+              )}
+            </View>
 
-          <Segmented value={mode} onChange={setMode} />
-          <Button label="Download" icon="download" onPress={submit} disabled={blocked} />
-          {message ? (
-            <Text style={styles.error} accessibilityLiveRegion="polite">
-              {message}
-            </Text>
-          ) : null}
-        </Card>
+            <Segmented value={mode} onChange={setMode} />
+            <Button label="Download" icon="download" onPress={submit} disabled={blocked} />
+            {message ? (
+              <Animated.Text entering={fadeIn} style={styles.error} accessibilityLiveRegion="polite">
+                {message}
+              </Animated.Text>
+            ) : null}
+          </Card>
+        </Animated.View>
 
         {active.length > 0 ? (
           <View style={styles.list}>
@@ -139,19 +161,22 @@ export default function DownloadScreen() {
                   const r = retry(item.id);
                   if (!r.ok) setMessage(r.reason);
                 }}
+                onOpen={() => openSaved(item.fileUri)}
               />
             ))}
           </View>
         ) : (
-          <Card style={styles.tip}>
-            <Ionicons name="share-outline" size={22} color={colors.accent} />
-            <View style={styles.flex}>
-              <Text style={styles.tipTitle}>Faster: use the Share button</Text>
-              <Text style={styles.tipBody}>
-                In TikTok or Instagram, tap Share, then pick No Ads. The video lands in your gallery, no pasting needed.
-              </Text>
-            </View>
-          </Card>
+          <Animated.View entering={rise(3)} exiting={cardExit} layout={reflow}>
+            <Card style={styles.tip}>
+              <Ionicons name="share-outline" size={22} color={colors.accent} />
+              <View style={styles.flex}>
+                <Text style={styles.tipTitle}>Faster: use the Share button</Text>
+                <Text style={styles.tipBody}>
+                  In TikTok or Instagram, tap Share, then pick No Ads. The video lands in your gallery, no pasting needed.
+                </Text>
+              </View>
+            </Card>
+          </Animated.View>
         )}
       </ScrollView>
     </KeyboardAvoidingView>

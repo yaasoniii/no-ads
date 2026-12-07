@@ -27,13 +27,19 @@ export class SaveError extends Error {
 
 export type SaveDestination = 'gallery' | 'downloads' | 'share-sheet';
 
+export interface Saved {
+  destination: SaveDestination;
+  /** content:// URI of the saved file, for opening it later. Null when there isn't one (share sheet). */
+  fileUri: string | null;
+}
+
 /** Everything that touches the phone's gallery. Injected so the pipeline can be tested without a device. */
 export interface DeviceOps {
   /**
    * Put the file where the user can use it: video in the gallery, audio in Downloads (or the
    * share sheet where that isn't possible). `title` names the saved audio file.
    */
-  save(args: { uri: string; mode: Mode; title?: string | null }): Promise<SaveDestination>;
+  save(args: { uri: string; mode: Mode; title?: string | null }): Promise<Saved>;
 }
 
 export interface RunOptions {
@@ -46,9 +52,8 @@ export interface RunOptions {
   signal?: AbortSignal;
 }
 
-export interface Outcome {
+export interface Outcome extends Saved {
   result: EngineResult;
-  destination: SaveDestination;
 }
 
 // Share of the progress bar given to each stage.
@@ -102,9 +107,9 @@ export async function runDownload(run: RunOptions): Promise<Outcome> {
 
     throwIfCancelled();
     report('saving', 0.97);
-    const destination = await device.save({ uri: toUri(result.path), mode: options.mode, title: meta.title });
+    const saved = await device.save({ uri: toUri(result.path), mode: options.mode, title: meta.title });
     report('done', 1);
-    return { result, destination };
+    return { result, ...saved };
   } catch (error) {
     if (signal?.aborted && !(error instanceof DownloadCancelled)) throw new DownloadCancelled();
     throw error;

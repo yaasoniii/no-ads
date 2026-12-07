@@ -1,12 +1,31 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import type { Mode } from '@/lib/engine';
 import type { Platform } from '@/lib/urls';
+import { EASE_OUT } from '@/motion';
 import { colors, radius, space } from '@/theme';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
+
+const PRESS_SCALE = 0.97;
+const PRESS_MS = 120;
+
+/**
+ * Shrinks a touch on press-in (feedback before the tap even completes), springs back on release.
+ * Runs on the UI thread: no re-render per press.
+ */
+export function usePressScale() {
+  const reduced = useReducedMotion();
+  const scale = useSharedValue(1);
+  const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
+  const to = (value: number) => {
+    if (!reduced) scale.set(withTiming(value, { duration: PRESS_MS, easing: EASE_OUT }));
+  };
+  return { style, onPressIn: () => to(PRESS_SCALE), onPressOut: () => to(1) };
+}
 
 export function Button({
   label,
@@ -27,32 +46,38 @@ export function Button({
 }) {
   const textColor =
     variant === 'primary' ? colors.onAccent : variant === 'danger' ? colors.danger : colors.text;
+  const press = usePressScale();
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: !!disabled || !!loading, busy: !!loading }}
-      disabled={disabled || loading}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.button,
-        variant === 'primary' && styles.buttonPrimary,
-        variant === 'secondary' && styles.buttonSecondary,
-        variant === 'danger' && styles.buttonDanger,
-        (disabled || loading) && styles.disabled,
-        pressed && styles.pressed,
-        style,
-      ]}
-    >
-      {loading ? (
-        <ActivityIndicator color={textColor} />
-      ) : (
-        <>
-          {icon ? <Ionicons name={icon} size={20} color={textColor} /> : null}
-          <Text style={[styles.buttonLabel, { color: textColor }]}>{label}</Text>
-        </>
-      )}
-    </Pressable>
+    <Animated.View style={press.style}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled: !!disabled || !!loading, busy: !!loading }}
+        disabled={disabled || loading}
+        onPress={onPress}
+        onPressIn={press.onPressIn}
+        onPressOut={press.onPressOut}
+        pressRetentionOffset={20}
+        style={({ pressed }) => [
+          styles.button,
+          variant === 'primary' && styles.buttonPrimary,
+          variant === 'secondary' && styles.buttonSecondary,
+          variant === 'danger' && styles.buttonDanger,
+          (disabled || loading) && styles.disabled,
+          pressed && styles.pressed,
+          style,
+        ]}
+      >
+        {loading ? (
+          <ActivityIndicator color={textColor} />
+        ) : (
+          <>
+            {icon ? <Ionicons name={icon} size={20} color={textColor} /> : null}
+            <Text style={[styles.buttonLabel, { color: textColor }]}>{label}</Text>
+          </>
+        )}
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -131,19 +156,6 @@ export function Choices<T extends string>({
   );
 }
 
-export function ProgressBar({ fraction, color = colors.accent }: { fraction: number; color?: string }) {
-  const pct = Math.max(0, Math.min(1, fraction)) * 100;
-  return (
-    <View
-      style={styles.track}
-      accessibilityRole="progressbar"
-      accessibilityValue={{ min: 0, max: 100, now: Math.round(pct) }}
-    >
-      <View style={[styles.fill, { width: `${pct}%`, backgroundColor: color }]} />
-    </View>
-  );
-}
-
 const PLATFORM_ICON: Record<Platform, IconName> = {
   tiktok: 'logo-tiktok',
   instagram: 'logo-instagram',
@@ -202,8 +214,6 @@ const styles = StyleSheet.create({
   },
   segmentSelected: { backgroundColor: colors.surfaceHigh },
   segmentLabel: { color: colors.muted, fontSize: 15, fontWeight: '600' },
-  track: { height: 6, borderRadius: radius.pill, backgroundColor: colors.border, overflow: 'hidden' },
-  fill: { height: '100%', borderRadius: radius.pill },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.lg,

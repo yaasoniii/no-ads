@@ -71,8 +71,8 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
       signal: controller.signal,
       onProgress: (progress) => dispatch({ type: 'progress', id, progress }),
     })
-      .then(({ result, destination }) => {
-        dispatch({ type: 'finished', id, destination });
+      .then(({ result, destination, fileUri }) => {
+        dispatch({ type: 'finished', id, destination, fileUri });
         addToHistory({
           id,
           url: link,
@@ -81,6 +81,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
           platform,
           mode,
           savedAt: Date.now(),
+          fileUri,
         });
         buzz('success');
         const timer = setTimeout(() => {

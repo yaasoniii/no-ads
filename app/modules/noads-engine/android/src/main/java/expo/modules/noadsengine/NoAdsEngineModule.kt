@@ -1,7 +1,9 @@
 package expo.modules.noadsengine
 
+import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -20,6 +22,7 @@ import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import org.json.JSONObject
 import java.io.File
+import java.io.FileNotFoundException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
@@ -102,6 +105,13 @@ class NoAdsEngineModule : Module() {
       background(promise) { saveToDownloads(path, name) }
     }
 
+    AsyncFunction("openFile") { uri: String, promise: Promise ->
+      background(promise) {
+        openFile(uri)
+        null
+      }
+    }
+
     OnDestroy {
       pool.shutdownNow()
     }
@@ -174,6 +184,43 @@ class NoAdsEngineModule : Module() {
       throw e
     }
     return uri.toString()
+  }
+
+  /**
+   * Open a saved file (a content:// URI from MediaStore) in whatever app handles its type:
+   * the gallery or a video player for videos, a music player for audio.
+   * ERR_NOT_FOUND if it was deleted or moved, ERR_NO_APP if nothing can play it.
+   */
+  private fun openFile(uriString: String) {
+    val uri = Uri.parse(uriString)
+    val resolver = context.contentResolver
+    var readable = true
+    try {
+      resolver.openFileDescriptor(uri, "r")?.close() ?: throw EngineException("ERR_NOT_FOUND", MISSING)
+    } catch (e: FileNotFoundException) {
+      throw EngineException("ERR_NOT_FOUND", MISSING, e)
+    } catch (e: IllegalArgumentException) {
+      throw EngineException("ERR_NOT_FOUND", MISSING, e)
+    } catch (e: SecurityException) {
+      // No longer ours to read (e.g. after a reinstall). The viewer app has its own access.
+      readable = false
+    }
+
+    val ext = MimeTypeMap.getFileExtensionFromUrl(uriString)
+    val type = resolver.getType(uri)
+      ?: ext?.let { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.lowercase()) }
+      ?: "*/*"
+    val activity = appContext.currentActivity
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+      setDataAndType(uri, type)
+      if (readable) addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      if (activity == null) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    try {
+      (activity ?: context).startActivity(intent)
+    } catch (e: ActivityNotFoundException) {
+      throw EngineException("ERR_NO_APP", "No app on this phone can open this file.", e)
+    }
   }
 
   private fun safeId(id: String) = id.replace(Regex("[^A-Za-z0-9_-]"), "_").take(64)
@@ -349,6 +396,7 @@ class NoAdsEngineModule : Module() {
     private const val META = "NOADS_META"
     private const val FILE = "NOADS_FILE"
     private const val PROGRESS = "NOADS_PROGRESS"
+    private const val MISSING = "This file isn't on your phone anymore. It may have been moved or deleted."
 
     /**
      * The best audio-only stream, or the best file with sound when there's none (TikTok and

@@ -4,6 +4,21 @@ import { PLATFORM_LABEL, type Platform } from './urls';
 
 export type CardPhase = Phase | 'error';
 
+/**
+ * How much of the bar the warm-up gets. Before any bytes arrive (the site is still being asked
+ * for the video) the bar fills to here on its own; real progress then fills the rest.
+ */
+export const WARMUP_SHARE = 0.18;
+
+/** True while the site hasn't answered yet, so the bar is still warming up. */
+export const isWarmingUp = (phase: CardPhase) => phase === 'starting' || phase === 'preparing';
+
+/** Where the bar sits for real progress `fraction` (0..1), after the warm-up share. */
+export function barFraction(fraction: number): number {
+  const f = Math.max(0, Math.min(1, fraction));
+  return WARMUP_SHARE + (1 - WARMUP_SHARE) * f;
+}
+
 /** The one line of status text shown on a download card. */
 export function statusText(args: {
   phase: CardPhase;
@@ -14,7 +29,8 @@ export function statusText(args: {
   error?: string;
 }): string {
   const { phase, fraction, platform, mode, destination, error } = args;
-  const pct = `${Math.round(Math.max(0, Math.min(1, fraction)) * 100)}%`;
+  // The same number the bar shows, so the text and the bar never disagree.
+  const pct = `${Math.round(barFraction(fraction) * 100)}%`;
   switch (phase) {
     case 'starting':
       return 'Starting…';

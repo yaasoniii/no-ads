@@ -105,6 +105,30 @@ export async function saveToDownloads(path: string, name: string): Promise<strin
   return NoAdsEngine.saveToDownloads(path, name);
 }
 
+export type OpenErrorKind = 'missing' | 'no-app' | 'failed';
+
+export class OpenError extends Error {
+  constructor(
+    message: string,
+    readonly kind: OpenErrorKind,
+  ) {
+    super(message);
+    this.name = 'OpenError';
+  }
+}
+
+/** Open a saved video or song in the phone's player. Throws `OpenError`. */
+export async function openFile(uri: string): Promise<void> {
+  if (!NoAdsEngine) throw new OpenError('Opening files needs the Android app.', 'failed');
+  try {
+    await NoAdsEngine.openFile(uri);
+  } catch (error) {
+    const code = errorCode(error);
+    const kind: OpenErrorKind = code === 'ERR_NOT_FOUND' ? 'missing' : code === 'ERR_NO_APP' ? 'no-app' : 'failed';
+    throw new OpenError(errorMessage(error) ?? "Couldn't open the file.", kind);
+  }
+}
+
 function errorMessage(error: unknown): string | null {
   return error instanceof Error && error.message ? error.message : null;
 }

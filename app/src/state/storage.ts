@@ -34,6 +34,8 @@ export interface HistoryItem {
   platform: SitePlatform;
   mode: Mode;
   savedAt: number;
+  /** content:// URI of the saved file. Missing on items saved before this was recorded. */
+  fileUri?: string | null;
 }
 
 export const HISTORY_LIMIT = 100;

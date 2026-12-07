@@ -14,13 +14,15 @@ export interface ActiveDownload {
   thumbnail?: string | null;
   uploader?: string | null;
   destination?: SaveDestination;
+  /** Where the finished file was saved, for opening it. */
+  fileUri?: string | null;
   error?: string;
 }
 
 export type DownloadAction =
   | { type: 'add'; download: ActiveDownload }
   | { type: 'progress'; id: string; progress: Progress }
-  | { type: 'finished'; id: string; destination: SaveDestination }
+  | { type: 'finished'; id: string; destination: SaveDestination; fileUri?: string | null }
   | { type: 'failed'; id: string; error: string }
   | { type: 'remove'; id: string };
 
@@ -45,7 +47,7 @@ export function downloadsReducer(state: ActiveDownload[], action: DownloadAction
       );
     case 'finished':
       return state.map((d) =>
-        d.id === action.id ? { ...d, phase: 'done', fraction: 1, destination: action.destination, error: undefined } : d,
+        d.id === action.id ? { ...d, phase: 'done', fraction: 1, destination: action.destination, fileUri: action.fileUri ?? null, error: undefined } : d,
       );
     case 'failed':
       return state.map((d) => (d.id === action.id ? { ...d, phase: 'error', error: action.error } : d));

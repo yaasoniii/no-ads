@@ -29,6 +29,8 @@ interface NoAdsEngineNative {
   cleanup(id: string): Promise<void>;
   /** Copy a file into Download/No Ads (Android 10+). Resolves to its content:// URI. */
   saveToDownloads(path: string, name: string): Promise<string>;
+  /** Open a saved file (content:// URI) in the app that handles its type. */
+  openFile(uri: string): Promise<void>;
   addListener(event: 'onProgress', listener: (event: EngineEvent) => void): EventSubscription;
 }
 
