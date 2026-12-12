@@ -27,6 +27,7 @@ Instagram change something, a fix arrives without a new APK.
 - [Settings](#settings)
 - [Instagram posts that need a login](#instagram-posts-that-need-a-login)
 - [Things worth knowing](#things-worth-knowing)
+- [Releasing an APK](#releasing-an-apk)
 - [Development](#development)
 
 ## Install on your phone
@@ -63,10 +64,6 @@ Set `ANDROID_HOME` to your SDK (e.g. `%LOCALAPPDATA%\Android\Sdk`) and `JAVA_HOM
 Studio's JDK (`C:\Program Files\Android\Android Studio\jbr`) first. `npx expo run:android
 --variant release` does all of the above in one step.
 
-The release build is signed with the debug key, which is fine for installing it yourself. For
-the Play Store, set up a real signing key (or build with `eas build --platform android --profile
-preview`).
-
 The first launch takes a few seconds while the app unpacks Python. After that, paste a link
 and tap **Download**, or share a video straight to No Ads from TikTok/Instagram.
 
@@ -95,7 +92,11 @@ login. Using a throwaway account is safer than your main one.
 
 ## Things worth knowing
 
-- **App size.** The APK is large (Python + ffmpeg + yt-dlp for ARM phones, ~100 MB).
+- **App size.** The APK is large (Python + ffmpeg + yt-dlp for ARM phones, ~115 MB).
+- **Which phones.** Android 7 or newer, on ARM (practically every phone). Phones that run with
+  16 KB memory pages (a developer option on some Pixels, and some newer devices) may fail to
+  convert MP3s or merge videos: the ffmpeg build from youtubedl-android 0.18.1 links WebP
+  libraries that aren't 16 KB-aligned. Upstream needs to fix this.
 - **Where videos go.** A **No Ads** album in your gallery (the `Pictures/No Ads` folder on the
   phone).
 - **Carousels and profiles.** A link to a carousel downloads its **first** item. A profile or
@@ -104,9 +105,50 @@ login. Using a throwaway account is safer than your main one.
   after the video. It shows in My Files (Downloads and Audio files) and in music apps. On
   Android 9 and older it opens the share sheet instead.
 - **Privacy.** Links go only from your phone to the site. There is no account, analytics, or
-  tracking. Working files are deleted as soon as the video is saved.
+  tracking. Working files are deleted as soon as the video is saved. App data (including an
+  imported cookies file) is never included in Android's cloud backup.
 - **Be a good citizen.** Download things you have the right to keep, such as your own posts,
   or content you have permission for. Respect creators and each platform's terms.
+
+## Releasing an APK
+
+Release builds are signed with a private key, so people who install the APK can later install
+updates over it. Android refuses an update signed with a different key: the only way back is
+uninstalling, which wipes the app's history and settings.
+
+**One-time setup** (already done on the main build PC):
+
+1. Create the key, outside the repo:
+   ```powershell
+   mkdir $HOME\keys -Force
+   & "C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe" -genkeypair -keystore $HOME\keys\noads-release.jks -alias noads -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=No Ads"
+   ```
+2. Tell Gradle where it is, in your user-level `%USERPROFILE%\.gradle\gradle.properties` (never
+   in this repo):
+   ```properties
+   NOADS_RELEASE_STORE_FILE=C:/Users/you/keys/noads-release.jks
+   NOADS_RELEASE_KEY_ALIAS=noads
+   NOADS_RELEASE_STORE_PASSWORD=...
+   NOADS_RELEASE_KEY_PASSWORD=...
+   ```
+3. **Back up the `.jks` file and its password somewhere other than this PC.** If either is lost,
+   no update can ever be installed over existing copies.
+
+`app/plugins/withReleaseSigning.js` wires this into the generated Gradle project. Without those
+properties, the release build still works but is signed with the debug key, and Gradle warns
+about it.
+
+**Each release:**
+
+1. In `app/app.json`, raise `android.versionCode` by one (it must always go up) and set
+   `version` (e.g. `0.1.1`), which is what users see.
+2. Build: **No Ads: release to phone** (or `npm run phone`), or `app/scripts/android.ps1
+   -NoInstall` to build without installing.
+3. Copy `app/android/app/build/outputs/apk/release/app-release.apk` out and rename it (e.g.
+   `NoAds-0.1.1.apk`) before sharing; the next build overwrites it.
+4. Optional check that it carries the release key:
+   `apksigner verify --print-certs app-release.apk` (in the SDK's `build-tools`) should show
+   `CN=No Ads`.
 
 ## Development
 
