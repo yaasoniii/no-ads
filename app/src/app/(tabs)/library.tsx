@@ -19,15 +19,16 @@ export default function HistoryScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { items, remove, clear } = useHistory();
-  const { setDraftUrl } = useDownloads();
+  const { setDraftUrl, setDraftMode } = useDownloads();
 
   const again = (item: HistoryItem) => {
     setDraftUrl(item.url);
+    setDraftMode(item.mode);
     router.navigate('/');
   };
 
   const confirmClear = () =>
-    Alert.alert('Clear history?', 'This only clears the list. Videos already saved stay in your gallery.', [
+    Alert.alert('Clear history?', 'This only clears the list. Videos and songs you saved stay on your phone.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Clear', style: 'destructive', onPress: clear },
     ]);

@@ -164,6 +164,9 @@ class NoAdsEngineModule : Module() {
     val ext = source.extension.lowercase()
     val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
     val base = name.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), "_").trim().trim('.').take(100)
+      // Don't leave half an emoji (a lone surrogate) where the cut fell.
+      .let { if (it.isNotEmpty() && it.last().isHighSurrogate()) it.dropLast(1) else it }
+      .trim()
       .ifBlank { source.nameWithoutExtension }
 
     val resolver = context.contentResolver

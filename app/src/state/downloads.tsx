@@ -17,6 +17,9 @@ interface DownloadsContextValue {
   /** What's typed in the link box. Lives here so a shared link can fill it from anywhere. */
   draftUrl: string;
   setDraftUrl: (url: string) => void;
+  /** Video or audio, chosen next to the link box. Here so "Download again" can set it. */
+  draftMode: Mode;
+  setDraftMode: (mode: Mode) => void;
   start: (link: string, mode: Mode) => StartResult;
   cancel: (id: string) => void;
   dismiss: (id: string) => void;
@@ -38,6 +41,7 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
   const { add: addToHistory } = useHistory();
   const [active, dispatch] = useReducer(downloadsReducer, []);
   const [draftUrl, setDraftUrl] = useState('');
+  const [draftMode, setDraftMode] = useState<Mode>('video');
   const { quality, cookiesPath } = settings;
 
   const controllers = useRef(new Map<string, AbortController>());
@@ -122,8 +126,8 @@ export function DownloadsProvider({ children }: { children: React.ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ active, draftUrl, setDraftUrl, start, cancel, dismiss, retry }),
-    [active, draftUrl, start, cancel, dismiss, retry],
+    () => ({ active, draftUrl, setDraftUrl, draftMode, setDraftMode, start, cancel, dismiss, retry }),
+    [active, draftUrl, draftMode, start, cancel, dismiss, retry],
   );
   return <DownloadsContext.Provider value={value}>{children}</DownloadsContext.Provider>;
 }

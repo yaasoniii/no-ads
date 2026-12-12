@@ -8,7 +8,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DownloadCard } from '@/components/DownloadCard';
 import { Button, Card, IconButton, PlatformIcon, Segmented } from '@/components/ui';
-import type { Mode } from '@/lib/engine';
 import { openSaved } from '@/lib/openSaved';
 import { PLATFORM_LABEL, findLink, platformOf } from '@/lib/urls';
 import { useDownloads } from '@/state/downloads';
@@ -19,8 +18,8 @@ import { colors, radius, space } from '@/theme';
 export default function DownloadScreen() {
   const insets = useSafeAreaInsets();
   const engine = useEngine();
-  const { active, draftUrl, setDraftUrl, start, cancel, dismiss, retry } = useDownloads();
-  const [mode, setMode] = useState<Mode>('video');
+  const { active, draftUrl, setDraftUrl, draftMode: mode, setDraftMode: setMode, start, cancel, dismiss, retry } =
+    useDownloads();
   const [message, setMessage] = useState<string | null>(null);
 
   const link = findLink(draftUrl);
