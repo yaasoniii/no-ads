@@ -23,8 +23,13 @@ import expo.modules.kotlin.records.Record
 import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 
 class DownloadOptions : Record {
   /** "video" or "audio". */
@@ -50,6 +55,13 @@ class NoAdsEngineModule : Module() {
   @Volatile private var ready = false
   @Volatile private var bundledVersion: String? = null
 
+  /**
+   * Downloads hold the read side; an update holds the write side only for the moment it swaps
+   * in the new yt-dlp file, so it never replaces yt-dlp under a running download, and a
+   * download never waits on a slow update download. Fair, so the swap isn't starved.
+   */
+  private val ytdlpLock = ReentrantReadWriteLock(true)
+
   /** Ids cancelled before (or while) their process started. */
   private val cancelled: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
@@ -66,12 +78,12 @@ class NoAdsEngineModule : Module() {
     AsyncFunction("initialize") { promise: Promise ->
       background(promise) {
         ensureReady()
-        versionBundle()
+        ytdlpLock.read { versionBundle() }
       }
     }
 
     AsyncFunction("download") { id: String, url: String, options: DownloadOptions, promise: Promise ->
-      background(promise) { download(id, url, options) }
+      background(promise) { ytdlpLock.read { download(id, url, options) } }
     }
 
     Function("cancel") { id: String ->
@@ -82,13 +94,9 @@ class NoAdsEngineModule : Module() {
     AsyncFunction("update") { channel: String, promise: Promise ->
       background(promise) {
         ensureReady()
-        val target = when (channel) {
-          "nightly" -> YoutubeDL.UpdateChannel.NIGHTLY
-          else -> YoutubeDL.UpdateChannel.STABLE
-        }
-        val status = YoutubeDL.updateYoutubeDL(context, target)
+        val updated = updateYtdlp(if (channel == "stable") STABLE_REPO else NIGHTLY_REPO)
         Bundle().apply {
-          putString("status", if (status == YoutubeDL.UpdateStatus.DONE) "updated" else "up-to-date")
+          putString("status", if (updated) "updated" else "up-to-date")
           putAll(versionBundle())
         }
       }
@@ -223,6 +231,99 @@ class NoAdsEngineModule : Module() {
       (activity ?: context).startActivity(intent)
     } catch (e: ActivityNotFoundException) {
       throw EngineException("ERR_NO_APP", "No app on this phone can open this file.", e)
+    }
+  }
+
+  /**
+   * Fetch the newest yt-dlp from a GitHub repo's latest release, if it differs from the one in
+   * use. Returns true if it installed one.
+   *
+   * Does what YoutubeDL.updateYoutubeDL does, with two differences: every network step has a
+   * time limit (the library's release-info request has none), and the download happens before
+   * taking the lock, so a slow connection never holds up downloads. The install layout and the
+   * version keys match the library's, so YoutubeDL.version() and init() keep working.
+   */
+  private fun updateYtdlp(repo: String): Boolean {
+    val release = JSONObject(httpText("https://api.github.com/repos/$repo/releases/latest"))
+    val tag = release.getString("tag_name")
+    val prefs = context.getSharedPreferences(LIB_PREFS, Context.MODE_PRIVATE)
+    if (tag == prefs.getString(PREF_VERSION, null)) return false
+
+    val assets = release.getJSONArray("assets")
+    val url = (0 until assets.length()).map { assets.getJSONObject(it) }
+      .firstOrNull { it.optString("name") == "yt-dlp" }?.optString("browser_download_url")
+      ?.takeIf { it.isNotBlank() }
+      ?: throw EngineException("ERR_UPDATE", "The latest yt-dlp release has no download.")
+
+    val tmp = File.createTempFile("yt-dlp", ".new", context.cacheDir)
+    try {
+      httpDownload(url, tmp)
+      // The zipapp is ~3 MB; anything tiny is an error page, not yt-dlp.
+      if (tmp.length() < 1_000_000) throw EngineException("ERR_UPDATE", "The yt-dlp download was incomplete.")
+
+      val dir = File(File(context.noBackupFilesDir, "youtubedl-android"), "yt-dlp")
+      ytdlpLock.write {
+        try {
+          dir.deleteRecursively()
+          dir.mkdirs()
+          tmp.copyTo(File(dir, "yt-dlp"), overwrite = true)
+          prefs.edit()
+            .putString(PREF_VERSION, tag)
+            .putString(PREF_VERSION_NAME, release.optString("name", tag))
+            .commit()
+        } catch (e: Exception) {
+          // Half-swapped: go back to the yt-dlp bundled in the APK rather than a broken one.
+          dir.deleteRecursively()
+          prefs.edit().remove(PREF_VERSION).remove(PREF_VERSION_NAME).commit()
+          YoutubeDL.init_ytdlp(context, dir)
+          throw e
+        }
+      }
+      Log.i(TAG, "yt-dlp updated to $tag")
+      return true
+    } finally {
+      tmp.delete()
+    }
+  }
+
+  private fun openHttp(url: String): HttpURLConnection =
+    (URL(url).openConnection() as HttpURLConnection).apply {
+      connectTimeout = 15_000
+      readTimeout = 20_000
+      instanceFollowRedirects = true
+      setRequestProperty("User-Agent", "NoAds-Android")
+      setRequestProperty("Accept", "application/vnd.github+json")
+    }
+
+  private fun httpText(url: String): String {
+    val conn = openHttp(url)
+    try {
+      if (conn.responseCode != 200) throw EngineException("ERR_UPDATE", "GitHub answered ${conn.responseCode}.")
+      return conn.inputStream.bufferedReader().use { it.readText() }
+    } finally {
+      conn.disconnect()
+    }
+  }
+
+  /** Download to a file, giving up if the whole thing takes longer than a few minutes. */
+  private fun httpDownload(url: String, target: File) {
+    val conn = openHttp(url)
+    val deadline = System.currentTimeMillis() + 3 * 60_000
+    try {
+      if (conn.responseCode != 200) throw EngineException("ERR_UPDATE", "Download answered ${conn.responseCode}.")
+      conn.inputStream.use { input ->
+        target.outputStream().use { out ->
+          val buffer = ByteArray(64 * 1024)
+          while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            out.write(buffer, 0, n)
+            if (System.currentTimeMillis() > deadline) throw EngineException("ERR_UPDATE", "The yt-dlp download was too slow.")
+          }
+        }
+      }
+    } finally {
+      conn.disconnect()
     }
   }
 
@@ -385,7 +486,8 @@ class NoAdsEngineModule : Module() {
       } catch (e: EngineException) {
         promise.reject(e.code, e.message, e.cause)
       } catch (e: Throwable) {
-        Log.e(TAG, "Engine call failed", e)
+        // The message too: Android drops the stack trace of network errors like UnknownHostException.
+        Log.e(TAG, "Engine call failed: $e", e)
         promise.reject("ERR_ENGINE", e.message ?: e.toString(), e)
       }
     }
@@ -399,6 +501,14 @@ class NoAdsEngineModule : Module() {
     private const val META = "NOADS_META"
     private const val FILE = "NOADS_FILE"
     private const val PROGRESS = "NOADS_PROGRESS"
+    private const val NIGHTLY_REPO = "yt-dlp/yt-dlp-nightly-builds"
+    private const val STABLE_REPO = "yt-dlp/yt-dlp"
+
+    // youtubedl-android's own preferences, where YoutubeDL.version() reads the yt-dlp version.
+    private const val LIB_PREFS = "youtubedl-android"
+    private const val PREF_VERSION = "dlpVersion"
+    private const val PREF_VERSION_NAME = "dlpVersionName"
+
     private const val MISSING = "This file isn't on your phone anymore. It may have been moved or deleted."
 
     /**

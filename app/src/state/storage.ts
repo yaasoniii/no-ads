@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { Mode, Quality, UpdateChannel } from '@/lib/engine';
+import type { Mode, Quality } from '@/lib/engine';
 import type { Platform as SitePlatform } from '@/lib/urls';
 
 export interface Settings {
@@ -8,11 +8,6 @@ export interface Settings {
   quality: Quality;
   /** Start downloading as soon as a link is shared to the app. */
   autoDownloadShared: boolean;
-  /** Check for a newer yt-dlp about once a day. Sites change often, so this keeps downloads working. */
-  autoUpdate: boolean;
-  updateChannel: UpdateChannel;
-  /** When yt-dlp was last updated or checked (ms). */
-  lastUpdateCheck: number;
   /** Imported cookies.txt (in app storage) for posts that need a login, or empty. */
   cookiesPath: string;
 }
@@ -20,9 +15,6 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   quality: 'best',
   autoDownloadShared: true,
-  autoUpdate: true,
-  updateChannel: 'stable',
-  lastUpdateCheck: 0,
   cookiesPath: '',
 };
 
@@ -44,7 +36,6 @@ const SETTINGS_KEY = 'noads.settings.v2';
 const HISTORY_KEY = 'noads.history.v1';
 
 const QUALITIES: Quality[] = ['best', '1080', '720', '480'];
-const CHANNELS: UpdateChannel[] = ['stable', 'nightly'];
 
 /** Read saved settings, keeping only values of the right shape. */
 export function parseSettings(raw: unknown): Settings {
@@ -54,9 +45,6 @@ export function parseSettings(raw: unknown): Settings {
   return {
     quality: pick('quality', (v) => QUALITIES.includes(v as Quality)),
     autoDownloadShared: pick('autoDownloadShared', (v) => typeof v === 'boolean'),
-    autoUpdate: pick('autoUpdate', (v) => typeof v === 'boolean'),
-    updateChannel: pick('updateChannel', (v) => CHANNELS.includes(v as UpdateChannel)),
-    lastUpdateCheck: pick('lastUpdateCheck', (v) => typeof v === 'number' && Number.isFinite(v)),
     cookiesPath: pick('cookiesPath', (v) => typeof v === 'string'),
   };
 }

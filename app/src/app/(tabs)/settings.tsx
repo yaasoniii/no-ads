@@ -7,7 +7,7 @@ import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, Card, Choices, SectionLabel } from '@/components/ui';
-import type { Quality, UpdateChannel } from '@/lib/engine';
+import type { Quality } from '@/lib/engine';
 import { useEngine } from '@/state/engine';
 import { useSettings } from '@/state/settings';
 import { colors, space } from '@/theme';
@@ -19,11 +19,6 @@ const QUALITY_OPTIONS: { value: Quality; label: string }[] = [
   { value: '1080', label: '1080p' },
   { value: '720', label: '720p' },
   { value: '480', label: '480p' },
-];
-
-const CHANNEL_OPTIONS: { value: UpdateChannel; label: string }[] = [
-  { value: 'stable', label: 'Stable' },
-  { value: 'nightly', label: 'Nightly' },
 ];
 
 /** The file:// URI of a File as a plain path, which is what yt-dlp takes. */
@@ -38,22 +33,17 @@ function SettingsForm() {
   const insets = useSafeAreaInsets();
   const { settings, update } = useSettings();
   const engine = useEngine();
-  const [updateResult, setUpdateResult] = useState<Result>(null);
   const [cookiesResult, setCookiesResult] = useState<Result>(null);
 
+  // Read-only: yt-dlp keeps itself up to date (see EngineProvider).
   const engineLine =
     engine.status === 'ready'
-      ? `yt-dlp ${engine.version ?? ''}`.trim()
+      ? `yt-dlp ${engine.version ?? ''}`.trim() + (engine.updating ? ' · checking for updates…' : ' · updates automatically')
       : engine.status === 'starting'
-        ? 'Starting…'
+        ? 'yt-dlp starting…'
         : engine.status === 'unavailable'
-          ? 'Not available on this platform'
-          : (engine.error ?? "Couldn't start");
-
-  const updateNow = async () => {
-    setUpdateResult(null);
-    setUpdateResult(await engine.updateNow());
-  };
+          ? 'yt-dlp not available on this platform'
+          : `yt-dlp: ${engine.error ?? "couldn't start"}`;
 
   const importCookies = async () => {
     setCookiesResult(null);
@@ -114,54 +104,6 @@ function SettingsForm() {
       </View>
 
       <View>
-        <SectionLabel>Downloader</SectionLabel>
-        <Card style={styles.group}>
-          <View style={styles.statusRow}>
-            <Ionicons
-              name={engine.status === 'ready' ? 'checkmark-circle' : engine.status === 'starting' ? 'time-outline' : 'alert-circle'}
-              size={18}
-              color={engine.status === 'ready' ? colors.accent : engine.status === 'starting' ? colors.muted : colors.danger}
-            />
-            <Text style={styles.statusText}>{engineLine}</Text>
-          </View>
-          <Text style={styles.help}>
-            TikTok and Instagram change often. When downloads start failing, updating yt-dlp usually fixes it.
-          </Text>
-          <Button
-            label="Update now"
-            icon="refresh"
-            variant="secondary"
-            onPress={updateNow}
-            loading={engine.updating}
-            disabled={engine.status !== 'ready'}
-          />
-          {updateResult ? <ResultLine result={updateResult} /> : null}
-
-          <View style={[styles.switchRow, styles.divider]}>
-            <View style={styles.flex}>
-              <Text style={styles.switchTitle}>Update automatically</Text>
-              <Text style={styles.switchBody}>Check for a newer yt-dlp about once a day.</Text>
-            </View>
-            <Switch
-              value={settings.autoUpdate}
-              onValueChange={(v) => update({ autoUpdate: v })}
-              trackColor={{ false: colors.border, true: colors.accent }}
-              thumbColor={colors.text}
-              accessibilityLabel="Update automatically"
-            />
-          </View>
-
-          <Text style={[styles.fieldLabel, styles.divider]}>Update channel</Text>
-          <Choices
-            value={settings.updateChannel}
-            onChange={(updateChannel) => update({ updateChannel })}
-            options={CHANNEL_OPTIONS}
-          />
-          <Text style={styles.help}>Nightly gets site fixes days sooner, with a little more risk of new bugs.</Text>
-        </Card>
-      </View>
-
-      <View>
         <SectionLabel>Logged-in posts</SectionLabel>
         <Card style={styles.group}>
           <Text style={styles.help}>
@@ -216,6 +158,7 @@ function SettingsForm() {
             and nothing is sent to anyone else.
           </Text>
           <Text style={styles.version}>Version {Constants.expoConfig?.version ?? '0.1.0'}</Text>
+          <Text style={styles.version}>{engineLine}</Text>
         </Card>
       </View>
     </ScrollView>

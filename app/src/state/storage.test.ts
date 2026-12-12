@@ -9,13 +9,15 @@ describe('parseSettings', () => {
   });
 
   it('keeps valid values and drops bad ones', () => {
-    expect(
-      parseSettings({ quality: '720', updateChannel: 'nightly', autoUpdate: false, cookiesPath: '/x/cookies.txt' }),
-    ).toMatchObject({ quality: '720', updateChannel: 'nightly', autoUpdate: false, cookiesPath: '/x/cookies.txt' });
-    expect(parseSettings({ quality: '4k', updateChannel: 'beta', lastUpdateCheck: 'soon' })).toMatchObject({
-      quality: 'best',
-      updateChannel: 'stable',
-      lastUpdateCheck: 0,
+    expect(parseSettings({ quality: '720', autoDownloadShared: false, cookiesPath: '/x/cookies.txt' })).toEqual({
+      quality: '720',
+      autoDownloadShared: false,
+      cookiesPath: '/x/cookies.txt',
     });
+    expect(parseSettings({ quality: '4k', autoDownloadShared: 'yes' })).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('drops the old yt-dlp update settings, which are automatic now', () => {
+    expect(parseSettings({ autoUpdate: false, updateChannel: 'stable', lastUpdateCheck: 5 })).toEqual(DEFAULT_SETTINGS);
   });
 });

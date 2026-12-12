@@ -1,8 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 
-import { EngineError, engineAvailable, initializeEngine, updateEngine } from '@/lib/engine';
-
-import { useSettings } from './settings';
+import { engineAvailable, initializeEngine, updateEngine, type UpdateChannel } from '@/lib/engine';
 
 export type EngineStatus = 'unavailable' | 'starting' | 'ready' | 'error';
 
@@ -11,25 +10,37 @@ interface EngineContextValue {
   /** yt-dlp version, once known. */
   version: string | null;
   error: string | null;
+  /** True while yt-dlp is checking for (or installing) a newer version. */
   updating: boolean;
-  /** Fetch the newest yt-dlp now. Resolves to a sentence for the UI. */
-  updateNow: () => Promise<{ ok: boolean; text: string }>;
 }
 
 const EngineContext = createContext<EngineContextValue | null>(null);
 
-const AUTO_UPDATE_EVERY_MS = 24 * 60 * 60 * 1000;
-const AUTO_UPDATE_DELAY_MS = 5_000;
+/**
+ * yt-dlp's nightly builds get site fixes days before a stable release, and yt-dlp recommends
+ * them for regular use. TikTok and Instagram break things often, so always take nightly.
+ */
+const CHANNEL: UpdateChannel = 'nightly';
 
-/** Starts the on-device downloader once, and keeps yt-dlp fresh when auto-update is on. */
+/** Re-check when the app comes back to the foreground after being open this long. */
+const RECHECK_AFTER_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * Starts the on-device downloader once, then keeps yt-dlp current on its own: an update check
+ * on every launch, and again on returning to the app after a long time. There's nothing to
+ * set: a failed check (offline, say) is silent and simply happens again next time.
+ *
+ * The native module makes downloads and updates take turns, so an update never replaces
+ * yt-dlp under a running download.
+ */
 export function EngineProvider({ children }: { children: React.ReactNode }) {
-  const { settings, loaded, update } = useSettings();
   const [status, setStatus] = useState<EngineStatus>(engineAvailable ? 'starting' : 'unavailable');
   const [version, setVersion] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
   const busy = useRef(false);
-  const autoChecked = useRef(false);
+  /** When the last check finished (ms), successful or not. 0 = not yet this launch. */
+  const lastCheck = useRef(0);
 
   useEffect(() => {
     if (!engineAvailable) return;
@@ -50,42 +61,39 @@ export function EngineProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const runUpdate = useCallback(async (): Promise<{ ok: boolean; text: string }> => {
-    if (busy.current) return { ok: false, text: 'Already updating…' };
+  const check = useCallback(async () => {
+    if (busy.current) return;
     busy.current = true;
     setUpdating(true);
     try {
-      const result = await updateEngine(settings.updateChannel);
-      setVersion(result.version);
-      update({ lastUpdateCheck: Date.now() });
-      return {
-        ok: true,
-        text: result.status === 'updated' ? `Updated to ${result.version ?? 'the latest'}` : 'Already up to date',
-      };
-    } catch (e) {
-      return { ok: false, text: e instanceof EngineError ? e.message : 'Update failed.' };
+      const result = await updateEngine(CHANNEL);
+      if (result.version) setVersion(result.version);
+    } catch {
+      // Offline or GitHub unreachable: keep the current yt-dlp and try again next time.
     } finally {
+      lastCheck.current = Date.now();
       busy.current = false;
       setUpdating(false);
     }
-  }, [settings.updateChannel, update]);
+  }, []);
 
-  // Sites change often and yt-dlp follows; check about once a day in the background.
+  // Every launch, as soon as the downloader is up.
   useEffect(() => {
-    if (status !== 'ready' || !loaded || autoChecked.current || !settings.autoUpdate) return;
-    if (Date.now() - settings.lastUpdateCheck < AUTO_UPDATE_EVERY_MS) return;
-    // A few seconds after launch, so it doesn't compete with a link shared into the app.
-    const timer = setTimeout(() => {
-      autoChecked.current = true;
-      void runUpdate();
-    }, AUTO_UPDATE_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [status, loaded, settings.autoUpdate, settings.lastUpdateCheck, runUpdate]);
+    if (status === 'ready' && lastCheck.current === 0) void check();
+  }, [status, check]);
 
-  const value = useMemo(
-    () => ({ status, version, error, updating, updateNow: runUpdate }),
-    [status, version, error, updating, runUpdate],
-  );
+  // And when coming back to an app that has stayed open for a long time.
+  useEffect(() => {
+    if (status !== 'ready') return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && lastCheck.current > 0 && Date.now() - lastCheck.current >= RECHECK_AFTER_MS) {
+        void check();
+      }
+    });
+    return () => sub.remove();
+  }, [status, check]);
+
+  const value = useMemo(() => ({ status, version, error, updating }), [status, version, error, updating]);
   return <EngineContext.Provider value={value}>{children}</EngineContext.Provider>;
 }
 

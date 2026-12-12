@@ -72,11 +72,13 @@ and tap **Download**, or share a video straight to No Ads from TikTok/Instagram.
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Video quality | Best | Highest resolution to fetch (Best, 1080p, 720p, 480p), measured on the short side, so 720p is 720×1280 for a vertical video. If nothing that small is offered, you get the smallest size there is. On Best, resolution comes first and H.264 is preferred only at equal size, so some videos arrive as H.265 or VP9 (both play on any recent phone). |
-| Update now | | Fetch the newest yt-dlp. **Try this first whenever downloads start failing.** |
-| Update automatically | On | Check for a newer yt-dlp about once a day, a few seconds after launch. |
-| Update channel | Stable | *Nightly* gets site fixes days sooner, with slightly more risk. |
 | Cookies file | none | For Instagram posts that need a login; see below. |
 | Download shared links automatically | On | Start as soon as a link is shared to the app. |
+
+yt-dlp needs no settings: it updates itself to the newest **nightly** build (which gets site
+fixes days before a stable release) every time the app starts, and again when you come back to
+it after 6 hours or more. If there's no connection it tries again next time. The running version
+is shown at the bottom of Settings.
 
 ## Instagram posts that need a login
 
