@@ -90,7 +90,8 @@
             "armeabi-v7a"
           ]
         }
-      ]
+      ],
+      "./plugins/withReleaseSigning"
     ],
     "experiments": {
       "typedRoutes": true
