@@ -1,14 +1,34 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, AppState, Image, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import {
+  Alert,
+  AppState,
+  BackHandler,
+  Image,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button, Card, usePressScale } from '@/components/ui';
-import { STATUS_APPS, statusThumbnail, statusesAvailable, type StatusApp, type StatusItem } from '@/lib/statuses';
+import { Button, Card, Choices, IconButton, usePressScale } from '@/components/ui';
+import { buzz } from '@/lib/haptics';
+import {
+  STATUS_APPS,
+  statusKey,
+  statusesAvailable,
+  type StatusApp,
+  type StatusItem,
+  type StatusKind,
+} from '@/lib/statuses';
 import { fadeIn, pop, rise } from '@/motion';
 import { useStatuses } from '@/state/statuses';
+import { useStatusThumbnail } from '@/components/useStatusThumbnail';
 import { colors, radius, space } from '@/theme';
 
 const COLUMNS = 3;
@@ -18,7 +38,22 @@ export default function StatusScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const { loaded, connected, apps, items, refreshing, error, refresh, connect, isSaved } = useStatuses();
+  const { loaded, connected, apps, items, refreshing, error, refresh, connect, isSaved, save } = useStatuses();
+
+  const [kind, setKind] = useState<StatusKind>('image');
+  /** Keys of the selected statuses. Selection mode is on while this isn't empty. */
+  const [picked, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [saving, setSaving] = useState<{ done: number; total: number } | null>(null);
+
+  const photos = useMemo(() => items.filter((i) => i.kind === 'image'), [items]);
+  const videos = useMemo(() => items.filter((i) => i.kind === 'video'), [items]);
+  const shown = kind === 'image' ? photos : videos;
+  // Only what's still there: WhatsApp may delete a selected status while you're choosing.
+  const selected = useMemo(() => {
+    const present = new Set(shown.map(statusKey));
+    return new Set([...picked].filter((k) => present.has(k)));
+  }, [picked, shown]);
+  const selecting = selected.size > 0;
 
   // Statuses come and go all day: re-read the folder whenever the tab is opened, and when the
   // user comes back from WhatsApp.
@@ -33,14 +68,80 @@ export default function StatusScreen() {
     }, [loaded, connected, refresh]),
   );
 
+  // Back leaves selection mode before it leaves the screen.
+  useFocusEffect(
+    useCallback(() => {
+      if (!selecting) return;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        setSelected(new Set());
+        return true;
+      });
+      return () => sub.remove();
+    }, [selecting]),
+  );
+
   const allow = async (app: StatusApp) => {
     const result = await connect(app);
     if (!result.ok && 'reason' in result) Alert.alert('Wrong folder', result.reason);
   };
 
+  const switchKind = (next: StatusKind) => {
+    setKind(next);
+    setSelected(new Set());
+  };
+
+  const toggle = (item: StatusItem) => {
+    const next = new Set(selected);
+    const key = statusKey(item);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    setSelected(next);
+  };
+
+  const onPress = (item: StatusItem) => {
+    if (selecting) {
+      toggle(item);
+      return;
+    }
+    router.push({ pathname: '/status-preview', params: { app: item.app, name: item.name, kind: item.kind } });
+  };
+
+  const onLongPress = (item: StatusItem) => {
+    if (!selecting) buzz('success');
+    toggle(item);
+  };
+
+  const allSelected = shown.length > 0 && shown.every((i) => selected.has(statusKey(i)));
+  const selectAll = () => setSelected(allSelected ? new Set() : new Set(shown.map(statusKey)));
+
+  const saveSelected = async () => {
+    const picked = shown.filter((i) => selected.has(statusKey(i)));
+    const todo = picked.filter((i) => !isSaved(i));
+    let failed = 0;
+    let lastError: string | null = null;
+    setSaving({ done: 0, total: todo.length });
+    for (const [n, item] of todo.entries()) {
+      const error = await save(item);
+      if (error) {
+        failed += 1;
+        lastError = error;
+      }
+      setSaving({ done: n + 1, total: todo.length });
+    }
+    setSaving(null);
+    setSelected(new Set());
+    if (failed > 0) {
+      buzz('error');
+      Alert.alert(
+        failed === todo.length ? "Couldn't save" : `Saved ${todo.length - failed} of ${todo.length}`,
+        lastError ?? 'Some statuses could not be saved.',
+      );
+    } else {
+      buzz('success');
+    }
+  };
+
   const tile = (width - space.lg * 2 - GAP * (COLUMNS - 1)) / COLUMNS;
-  const open = (item: StatusItem) =>
-    router.push({ pathname: '/status-preview', params: { app: item.app, name: item.name } });
 
   if (!statusesAvailable) {
     return (
@@ -66,12 +167,7 @@ export default function StatusScreen() {
               <Text style={styles.strong}>Use this folder</Text>, then <Text style={styles.strong}>Allow</Text>.
             </Text>
             <Button label="Allow access" icon="folder-open-outline" onPress={() => allow('whatsapp')} style={styles.stretch} />
-            <Button
-              label="Use WhatsApp Business"
-              variant="ghost"
-              onPress={() => allow('business')}
-              style={styles.stretch}
-            />
+            <Button label="Use WhatsApp Business" variant="ghost" onPress={() => allow('business')} style={styles.stretch} />
           </Card>
         </Animated.View>
       </Screen>
@@ -83,82 +179,146 @@ export default function StatusScreen() {
     : !apps.includes('whatsapp')
       ? 'whatsapp'
       : null;
+  const pickedCount = shown.filter((i) => selected.has(statusKey(i))).length;
+  const unsavedPicked = shown.filter((i) => selected.has(statusKey(i)) && !isSaved(i)).length;
 
   return (
-    <Animated.FlatList
-      data={items}
-      key={COLUMNS}
-      numColumns={COLUMNS}
-      keyExtractor={(item) => `${item.app}/${item.name}`}
-      columnWrapperStyle={styles.row}
-      contentContainerStyle={[styles.content, { paddingTop: insets.top + space.lg }]}
-      refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} colors={[colors.accent]} />
-      }
-      ListHeaderComponent={
-        <Animated.View entering={rise(0)} style={styles.header}>
-          <Text style={styles.title}>Status</Text>
-          <Text style={styles.body}>
-            Statuses you&apos;ve viewed in {apps.map((a) => STATUS_APPS[a].label).join(' and ')}, for 24 hours. Tap one
-            to see it and save it.
-          </Text>
-          {error ? <Text style={styles.error}>{error}</Text> : null}
-        </Animated.View>
-      }
-      ListEmptyComponent={
-        refreshing ? undefined : (
-          <Empty
-            icon="eye-outline"
-            title="No statuses yet"
-            body="Open some statuses in WhatsApp, then come back here. Only the ones you've viewed appear."
+    <View style={styles.flex}>
+      <Animated.FlatList
+        data={shown}
+        key={COLUMNS}
+        numColumns={COLUMNS}
+        keyExtractor={statusKey}
+        columnWrapperStyle={styles.row}
+        extraData={selected}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: insets.top + space.lg },
+          selecting && styles.contentSelecting,
+        ]}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} colors={[colors.accent]} />
+        }
+        ListHeaderComponent={
+          <Animated.View entering={rise(0)} style={styles.header}>
+            {selecting ? (
+              <View style={styles.selectBar}>
+                <IconButton icon="close" label="Stop selecting" onPress={() => setSelected(new Set())} color={colors.text} />
+                <Text style={styles.selectCount}>{pickedCount} selected</Text>
+                <Button label={allSelected ? 'Select none' : 'Select all'} variant="ghost" onPress={selectAll} />
+              </View>
+            ) : (
+              <>
+                <Text style={styles.title}>Status</Text>
+                <Text style={styles.body}>
+                  Statuses you&apos;ve viewed in {apps.map((a) => STATUS_APPS[a].label).join(' and ')}, for 24 hours.
+                  Tap to view, hold to select several.
+                </Text>
+              </>
+            )}
+            <Choices
+              value={kind}
+              onChange={switchKind}
+              options={[
+                { value: 'image', label: `Photos (${photos.length})`, icon: 'image-outline' },
+                { value: 'video', label: `Videos (${videos.length})`, icon: 'videocam-outline' },
+              ]}
+            />
+            {error ? <Text style={styles.error}>{error}</Text> : null}
+          </Animated.View>
+        }
+        ListEmptyComponent={
+          refreshing ? undefined : (
+            <Empty
+              icon={kind === 'image' ? 'image-outline' : 'videocam-outline'}
+              title={kind === 'image' ? 'No photo statuses' : 'No video statuses'}
+              body="Open some statuses in WhatsApp, then come back here. Only the ones you've viewed appear."
+            />
+          )
+        }
+        ListFooterComponent={
+          otherApp && !selecting ? (
+            <Button
+              label={`Also show ${STATUS_APPS[otherApp].label}`}
+              variant="ghost"
+              onPress={() => allow(otherApp)}
+              style={styles.footer}
+            />
+          ) : undefined
+        }
+        renderItem={({ item }) => (
+          <Tile
+            item={item}
+            size={tile}
+            saved={isSaved(item)}
+            selecting={selecting}
+            selected={selected.has(statusKey(item))}
+            onPress={() => onPress(item)}
+            onLongPress={() => onLongPress(item)}
           />
-        )
-      }
-      ListFooterComponent={
-        otherApp ? (
+        )}
+      />
+
+      {selecting ? (
+        <Animated.View entering={pop} style={styles.saveBar}>
           <Button
-            label={`Also show ${STATUS_APPS[otherApp].label}`}
-            variant="ghost"
-            onPress={() => allow(otherApp)}
-            style={styles.footer}
+            label={
+              saving
+                ? `Saving ${saving.done + 1 > saving.total ? saving.total : saving.done + 1} of ${saving.total}…`
+                : unsavedPicked === 0
+                  ? 'Already saved'
+                  : `Save ${unsavedPicked} to gallery`
+            }
+            icon="download-outline"
+            onPress={saveSelected}
+            disabled={!!saving || unsavedPicked === 0}
           />
-        ) : undefined
-      }
-      renderItem={({ item }) => <Tile item={item} size={tile} saved={isSaved(item)} onPress={() => open(item)} />}
-    />
+        </Animated.View>
+      ) : null}
+    </View>
   );
 }
 
-function Tile({ item, size, saved, onPress }: { item: StatusItem; size: number; saved: boolean; onPress: () => void }) {
+function Tile({
+  item,
+  size,
+  saved,
+  selecting,
+  selected,
+  onPress,
+  onLongPress,
+}: {
+  item: StatusItem;
+  size: number;
+  saved: boolean;
+  selecting: boolean;
+  selected: boolean;
+  onPress: () => void;
+  onLongPress: () => void;
+}) {
   const press = usePressScale();
-  const [thumb, setThumb] = useState<string | null>(item.kind === 'image' ? item.uri : null);
-
-  useEffect(() => {
-    if (item.kind === 'image') return;
-    let cancelled = false;
-    statusThumbnail(item).then((uri) => {
-      if (!cancelled) setThumb(uri);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [item]);
+  const thumb = useStatusThumbnail(item);
 
   return (
     <Animated.View style={press.style}>
       <Pressable
         onPress={onPress}
+        onLongPress={onLongPress}
+        delayLongPress={300}
         onPressIn={press.onPressIn}
         onPressOut={press.onPressOut}
-        accessibilityRole="button"
+        accessibilityRole={selecting ? 'checkbox' : 'button'}
+        accessibilityState={selecting ? { checked: selected } : undefined}
         accessibilityLabel={`${item.kind === 'video' ? 'Video' : 'Photo'} status${saved ? ', saved' : ''}`}
-        style={[styles.tile, { width: size, height: (size * 4) / 3 }]}
+        accessibilityHint={selecting ? undefined : 'Hold to select several'}
+        style={[styles.tile, { width: size, height: (size * 4) / 3 }, selected && styles.tileSelected]}
       >
         {thumb ? (
           <Image source={{ uri: thumb }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors />
         ) : (
           <Ionicons name={item.kind === 'video' ? 'videocam-outline' : 'image-outline'} size={26} color={colors.muted} />
         )}
+        {selected ? <View style={styles.selectedTint} /> : null}
         {item.kind === 'video' ? (
           <View style={styles.playBadge}>
             <Ionicons name="play" size={14} color={colors.text} />
@@ -168,6 +328,11 @@ function Tile({ item, size, saved, onPress }: { item: StatusItem; size: number; 
           <Animated.View entering={pop} style={styles.savedBadge}>
             <Ionicons name="checkmark" size={14} color={colors.onAccent} />
           </Animated.View>
+        ) : null}
+        {selecting ? (
+          <View style={[styles.selectCircle, selected && styles.selectCircleOn]}>
+            {selected ? <Ionicons name="checkmark" size={16} color={colors.onAccent} /> : null}
+          </View>
         ) : null}
       </Pressable>
     </Animated.View>
@@ -198,11 +363,14 @@ function Empty({ icon, title, body }: { icon: React.ComponentProps<typeof Ionico
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   content: { paddingHorizontal: space.lg, paddingBottom: space.xxl, flexGrow: 1 },
-  header: { gap: space.sm, marginBottom: space.lg },
+  contentSelecting: { paddingBottom: 96 },
+  header: { gap: space.md, marginBottom: space.lg },
   title: { color: colors.text, fontSize: 30, fontWeight: '800' },
   body: { color: colors.muted, fontSize: 14, lineHeight: 20 },
   strong: { color: colors.text, fontWeight: '700' },
   error: { color: colors.danger, fontSize: 14, fontWeight: '600' },
+  selectBar: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44 },
+  selectCount: { flex: 1, color: colors.text, fontSize: 20, fontWeight: '700' },
   connect: { alignItems: 'center', gap: space.md, paddingVertical: space.xl },
   connectTitle: { color: colors.text, fontSize: 20, fontWeight: '700' },
   stretch: { alignSelf: 'stretch' },
@@ -213,7 +381,11 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: 'transparent',
   },
+  tileSelected: { borderColor: colors.accent },
+  selectedTint: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(52, 211, 153, 0.18)' },
   playBadge: {
     position: 'absolute',
     left: 6,
@@ -227,7 +399,7 @@ const styles = StyleSheet.create({
   },
   savedBadge: {
     position: 'absolute',
-    right: 6,
+    left: 6,
     top: 6,
     width: 22,
     height: 22,
@@ -236,6 +408,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  selectCircle: {
+    position: 'absolute',
+    right: 6,
+    top: 6,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: colors.text,
+    backgroundColor: 'rgba(14, 15, 19, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selectCircleOn: { backgroundColor: colors.accent, borderColor: colors.accent },
+  saveBar: { position: 'absolute', left: space.lg, right: space.lg, bottom: space.lg },
   footer: { marginTop: space.lg },
   empty: { alignItems: 'center', paddingTop: space.xxl * 2, gap: space.sm, paddingHorizontal: space.xl },
   emptyTitle: { color: colors.text, fontSize: 18, fontWeight: '700' },

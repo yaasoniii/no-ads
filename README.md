@@ -102,7 +102,10 @@ the ones you pick to the same **No Ads** album as your downloads.
    deletes them after 24 hours.
 2. In No Ads, open **Status** → **Allow access**. Android opens WhatsApp's statuses folder:
    tap **Use this folder**, then **Allow**. This is needed once.
-3. Tap a status to see it full screen, then **Save to gallery**. Saved ones get a check mark.
+3. Pick **Photos** or **Videos**. Tap a status to see it full screen and swipe through the
+   others, then **Save to gallery**. Saved ones get a check mark.
+4. To save several at once, hold a status to start selecting, tap the others (or **Select
+   all**), then **Save N to gallery**.
 
 WhatsApp Business works the same way (**Use WhatsApp Business**, or **Also show WhatsApp
 Business** at the bottom of the grid). The tab refreshes when you open it, when you come back

@@ -1,36 +1,60 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import React, { useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { FlatList, Image, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, IconButton } from '@/components/ui';
+import { useStatusThumbnail } from '@/components/useStatusThumbnail';
 import { buzz } from '@/lib/haptics';
-import type { StatusItem } from '@/lib/statuses';
+import { statusKey, type StatusItem } from '@/lib/statuses';
 import { fadeIn, pop } from '@/motion';
 import { useStatuses } from '@/state/statuses';
 import { colors, space } from '@/theme';
 
-/** One status, full screen, with Save. Opened from the Status tab with `app` and `name`. */
+/**
+ * Statuses full screen, swiping left and right through the others of the same kind (photos or
+ * videos), like a gallery. Opened from the Status tab with the tapped one's `app`, `name` and
+ * `kind`.
+ */
 export default function StatusPreview() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { app, name } = useLocalSearchParams<{ app: string; name: string }>();
+  const { width } = useWindowDimensions();
+  const params = useLocalSearchParams<{ app: string; name: string; kind: string }>();
   const { items, isSaved, save } = useStatuses();
-  const item = items.find((i) => i.app === app && i.name === name);
+
+  const pages = useMemo(() => items.filter((i) => i.kind === (params.kind === 'video' ? 'video' : 'image')), [
+    items,
+    params.kind,
+  ]);
+  // Follow the status by identity, so a refresh that adds or removes others doesn't jump pages.
+  const [currentKey, setCurrentKey] = useState(`${params.app}/${params.name}`);
+  const index = pages.findIndex((p) => statusKey(p) === currentKey);
+  const current = index >= 0 ? pages[index] : undefined;
+  // Where the pager opens; later page changes come from swiping.
+  const [startIndex] = useState(() => Math.max(0, index));
 
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   const close = () => (router.canGoBack() ? router.back() : router.replace('/status'));
 
+  // FlatList needs the same function for its whole life; the setters it calls never change.
+  const onViewable = useCallback(({ viewableItems }: { viewableItems: { item: StatusItem }[] }) => {
+    const visible = viewableItems[0]?.item;
+    if (!visible) return;
+    setCurrentKey(statusKey(visible));
+    setMessage(null);
+  }, []);
+
   const onSave = async () => {
-    if (!item) return;
+    if (!current) return;
     setSaving(true);
     setMessage(null);
-    const error = await save(item);
+    const error = await save(current);
     setSaving(false);
     if (error) {
       buzz('error');
@@ -41,16 +65,41 @@ export default function StatusPreview() {
     }
   };
 
-  const saved = item ? isSaved(item) : false;
+  const renderPage = useCallback(
+    ({ item }: { item: StatusItem }) => (
+      // Clear of the close button above and the Save bar below, so video controls stay reachable.
+      <View style={{ width, paddingTop: insets.top + 56, paddingBottom: insets.bottom + 96 }}>
+        {item.kind === 'video' ? (
+          <VideoPage item={item} active={statusKey(item) === currentKey} />
+        ) : (
+          <Image source={{ uri: item.uri }} style={styles.media} resizeMode="contain" accessibilityLabel="Status photo" />
+        )}
+      </View>
+    ),
+    [width, currentKey, insets.top, insets.bottom],
+  );
+
+  const saved = current ? isSaved(current) : false;
 
   return (
     <View style={styles.screen}>
-      {item ? (
-        item.kind === 'video' ? (
-          <StatusVideo item={item} />
-        ) : (
-          <Image source={{ uri: item.uri }} style={styles.media} resizeMode="contain" accessibilityLabel="Status photo" />
-        )
+      {current ? (
+        <FlatList
+          data={pages}
+          keyExtractor={statusKey}
+          renderItem={renderPage}
+          extraData={currentKey}
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          initialScrollIndex={startIndex}
+          getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
+          onViewableItemsChanged={onViewable}
+          viewabilityConfig={{ itemVisiblePercentThreshold: 60 }}
+          windowSize={3}
+          initialNumToRender={1}
+          maxToRenderPerBatch={2}
+        />
       ) : (
         <Animated.View entering={fadeIn} style={styles.gone}>
           <Ionicons name="time-outline" size={44} color={colors.muted} />
@@ -60,9 +109,14 @@ export default function StatusPreview() {
 
       <View style={[styles.top, { paddingTop: insets.top + space.sm }]}>
         <IconButton icon="close" label="Close" onPress={close} color={colors.text} />
+        {current && pages.length > 1 ? (
+          <Text style={styles.counter} accessibilityLabel={`Status ${index + 1} of ${pages.length}`}>
+            {index + 1} / {pages.length}
+          </Text>
+        ) : null}
       </View>
 
-      {item ? (
+      {current ? (
         <View style={[styles.bottom, { paddingBottom: insets.bottom + space.lg }]}>
           {message ? (
             <Animated.View entering={pop} style={styles.message} accessibilityLiveRegion="polite">
@@ -90,6 +144,17 @@ export default function StatusPreview() {
   );
 }
 
+/** Only the page on screen gets a player; the others show a still frame. */
+function VideoPage({ item, active }: { item: StatusItem; active: boolean }) {
+  const thumb = useStatusThumbnail(item);
+  if (active) return <StatusVideo item={item} />;
+  return thumb ? (
+    <Image source={{ uri: thumb }} style={styles.media} resizeMode="contain" accessibilityIgnoresInvertColors />
+  ) : (
+    <View style={styles.media} />
+  );
+}
+
 function StatusVideo({ item }: { item: StatusItem }) {
   const player = useVideoPlayer(item.uri, (p) => {
     p.loop = true;
@@ -101,7 +166,24 @@ function StatusVideo({ item }: { item: StatusItem }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#000' },
   media: { flex: 1 },
-  top: { position: 'absolute', left: space.md, right: space.md, flexDirection: 'row' },
+  top: {
+    position: 'absolute',
+    left: space.md,
+    right: space.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+  },
+  counter: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: '600',
+    backgroundColor: 'rgba(14, 15, 19, 0.6)',
+    paddingHorizontal: space.md,
+    paddingVertical: 4,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
   bottom: {
     position: 'absolute',
     left: space.lg,

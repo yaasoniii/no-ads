@@ -21,6 +21,8 @@ export const STATUS_APPS: Record<StatusApp, { label: string; path: string }> = {
 const STORAGE_AUTHORITY = 'com.android.externalstorage.documents';
 const PRIMARY = 'primary:';
 
+export type StatusKind = NativeStatus['kind'];
+
 export interface StatusItem extends NativeStatus {
   app: StatusApp;
 }
