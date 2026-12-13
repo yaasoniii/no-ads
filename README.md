@@ -28,45 +28,26 @@ Instagram change something, a fix arrives without a new APK.
 - [Instagram posts that need a login](#instagram-posts-that-need-a-login)
 - [WhatsApp statuses](#whatsapp-statuses)
 - [Things worth knowing](#things-worth-knowing)
+- [Build from source](#build-from-source)
 - [Releasing an APK](#releasing-an-apk)
 - [Development](#development)
 
 ## Install on your phone
 
-You need [Node.js](https://nodejs.org) 20+, Android Studio (for the SDK and its JDK), and a phone
-with USB debugging on.
+1. On your Android phone, open the [latest release](https://github.com/yaasoniii/no-ads/releases/latest)
+   and download **NoAds-x.y.z.apk** (about 117 MB).
+2. Open the downloaded file. If Android asks, allow your browser or file manager to
+   **install unknown apps**, then tap **Install**.
+3. Open No Ads. The first launch takes a few seconds while it unpacks its downloader.
 
-**Windows, one-time setup.** React Native's C++ build uses paths longer than Windows allows by
-default, so:
+Then paste a link and tap **Download**, or share a video straight to No Ads from TikTok or
+Instagram.
 
-1. In an *Administrator* PowerShell:
-   `New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name LongPathsEnabled -Value 1 -PropertyType DWORD -Force`
-2. Android Studio → Settings → Languages & Frameworks → Android SDK → SDK Tools → tick
-   *Show Package Details* → install **CMake 3.31** or newer.
+**Updating:** download the newer APK from Releases and install it over the old one. Your
+history and settings stay. (yt-dlp, the part that talks to the sites, updates itself inside
+the app, so you only need a new APK for new app features.)
 
-**Easiest: one click.** Open the repo folder in Android Studio and pick **No Ads: release to
-phone** in the Run menu (or run `npm run phone` in `app/`). It runs `app/scripts/android.ps1`,
-which finds the SDK/JDK, generates `app/android` if needed, builds, installs on the connected
-phone, and launches the app. Other configurations: *debug to phone* (+ *Metro*), *clean
-rebuild*, and *checks* (typecheck, lint, tests).
-
-**By hand:**
-
-```bash
-cd app
-npm install
-npx expo prebuild --platform android      # generates app/android from app.json
-cd android
-./gradlew assembleRelease                 # APK: app/build/outputs/apk/release/app-release.apk
-adb install -r app/build/outputs/apk/release/app-release.apk
-```
-
-Set `ANDROID_HOME` to your SDK (e.g. `%LOCALAPPDATA%\Android\Sdk`) and `JAVA_HOME` to Android
-Studio's JDK (`C:\Program Files\Android\Android Studio\jbr`) first. `npx expo run:android
---variant release` does all of the above in one step.
-
-The first launch takes a few seconds while the app unpacks Python. After that, paste a link
-and tap **Download**, or share a video straight to No Ads from TikTok/Instagram.
+Want to build it yourself instead? See [Build from source](#build-from-source).
 
 ## Settings
 
@@ -114,7 +95,7 @@ from WhatsApp, and when you pull down.
 
 ## Things worth knowing
 
-- **App size.** The APK is large (Python + ffmpeg + yt-dlp for ARM phones, ~115 MB).
+- **App size.** The APK is large (Python + ffmpeg + yt-dlp for ARM phones, ~117 MB).
 - **Which phones.** Android 7 or newer, on ARM (practically every phone). Phones that run with
   16 KB memory pages (a developer option on some Pixels, and some newer devices) may fail to
   convert MP3s or merge videos: the ffmpeg build from youtubedl-android 0.18.1 links WebP
@@ -131,6 +112,40 @@ from WhatsApp, and when you pull down.
   imported cookies file) is never included in Android's cloud backup.
 - **Be a good citizen.** Download things you have the right to keep, such as your own posts,
   or content you have permission for. Respect creators and each platform's terms.
+
+## Build from source
+
+You need [Node.js](https://nodejs.org) 20+, Android Studio (for the SDK and its JDK), and a phone
+with USB debugging on.
+
+**Windows, one-time setup.** React Native's C++ build uses paths longer than Windows allows by
+default, so:
+
+1. In an *Administrator* PowerShell:
+   `New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name LongPathsEnabled -Value 1 -PropertyType DWORD -Force`
+2. Android Studio → Settings → Languages & Frameworks → Android SDK → SDK Tools → tick
+   *Show Package Details* → install **CMake 3.31** or newer.
+
+**Easiest: one click.** Open the repo folder in Android Studio and pick **No Ads: release to
+phone** in the Run menu (or run `npm run phone` in `app/`). It runs `app/scripts/android.ps1`,
+which finds the SDK/JDK, generates `app/android` if needed, builds, installs on the connected
+phone, and launches the app. Other configurations: *debug to phone* (+ *Metro*), *clean
+rebuild*, and *checks* (typecheck, lint, tests).
+
+**By hand:**
+
+```bash
+cd app
+npm install
+npx expo prebuild --platform android      # generates app/android from app.json
+cd android
+./gradlew assembleRelease                 # APK: app/build/outputs/apk/release/app-release.apk
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+Set `ANDROID_HOME` to your SDK (e.g. `%LOCALAPPDATA%\Android\Sdk`) and `JAVA_HOME` to Android
+Studio's JDK (`C:\Program Files\Android\Android Studio\jbr`) first. `npx expo run:android
+--variant release` does all of the above in one step.
 
 ## Releasing an APK
 
@@ -163,21 +178,28 @@ about it.
 **Each release:**
 
 1. In `app/app.json`, raise `android.versionCode` by one (it must always go up) and set
-   `version` (e.g. `0.1.1`), which is what users see.
+   `version` (e.g. `1.0.1` for fixes, `1.1.0` for new features), which is what users see.
 2. Build: **No Ads: release to phone** (or `npm run phone`), or `app/scripts/android.ps1
    -NoInstall` to build without installing.
 3. Copy `app/android/app/build/outputs/apk/release/app-release.apk` out and rename it (e.g.
-   `NoAds-0.1.1.apk`) before sharing; the next build overwrites it.
+   `NoAds-1.0.1.apk`); the next build overwrites it.
 4. Optional check that it carries the release key:
    `apksigner verify --print-certs app-release.apk` (in the SDK's `build-tools`) should show
    `CN=No Ads`.
+5. Commit, tag and publish it on GitHub, with the APK attached:
+   ```bash
+   git tag -a v1.0.1 -m "No Ads 1.0.1" && git push origin v1.0.1
+   gh release create v1.0.1 NoAds-1.0.1.apk --title "No Ads 1.0.1" --notes-file notes.md --verify-tag
+   ```
+   The [latest release](https://github.com/yaasoniii/no-ads/releases/latest) link in
+   [Install on your phone](#install-on-your-phone) always points to the newest one.
 
 ## Development
 
 ```
 app/                        Expo (React Native + TypeScript) app, Expo Router
 app/modules/noads-engine/   Native module: yt-dlp + ffmpeg on Android (Kotlin)
-app/plugins/                Config plugins (ABI filters)
+app/plugins/                Config plugins (ABI filters, release signing)
 ```
 
 ```bash
