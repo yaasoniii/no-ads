@@ -4,10 +4,13 @@ import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import android.util.Log
@@ -118,6 +121,18 @@ class NoAdsEngineModule : Module() {
         openFile(uri)
         null
       }
+    }
+
+    AsyncFunction("listStatuses") { treeUri: String, documentId: String, promise: Promise ->
+      background(promise) { listStatuses(treeUri, documentId) }
+    }
+
+    AsyncFunction("statusThumbnail") { uri: String, key: String, promise: Promise ->
+      background(promise) { statusThumbnail(uri, key) }
+    }
+
+    AsyncFunction("copyStatus") { uri: String, name: String, promise: Promise ->
+      background(promise) { copyStatus(uri, name) }
     }
 
     OnDestroy {
@@ -327,6 +342,115 @@ class NoAdsEngineModule : Module() {
     }
   }
 
+  // --- WhatsApp statuses ------------------------------------------------------------------
+
+  /**
+   * The photos and videos in a statuses folder the user granted through the system folder
+   * picker. `treeUri` is the granted folder (the statuses folder or one above it, such as
+   * WhatsApp's Media folder); `documentId` names the statuses folder inside it.
+   *
+   * Newest first. ERR_NO_ACCESS if the grant is gone; an empty list if the folder doesn't exist
+   * yet (WhatsApp creates it the first time you view a status).
+   */
+  private fun listStatuses(treeUri: String, documentId: String): List<Bundle> {
+    val tree = Uri.parse(treeUri)
+    val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, documentId)
+    val columns = arrayOf(
+      DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+      DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+      DocumentsContract.Document.COLUMN_MIME_TYPE,
+      DocumentsContract.Document.COLUMN_SIZE,
+      DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+    )
+    val items = ArrayList<Bundle>()
+    try {
+      context.contentResolver.query(children, columns, null, null, null)?.use { c ->
+        while (c.moveToNext()) {
+          val name = c.getString(1) ?: continue
+          val mime = c.getString(2) ?: ""
+          val kind = when {
+            mime.startsWith("image/") -> "image"
+            mime.startsWith("video/") -> "video"
+            else -> continue // .nomedia and the like
+          }
+          items.add(Bundle().apply {
+            putString("uri", DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)).toString())
+            putString("name", name)
+            putString("kind", kind)
+            putString("mime", mime)
+            putDouble("size", c.getLong(3).toDouble())
+            putDouble("modified", c.getLong(4).toDouble())
+          })
+        }
+      }
+    } catch (e: SecurityException) {
+      throw EngineException("ERR_NO_ACCESS", NO_STATUS_ACCESS, e)
+    } catch (e: FileNotFoundException) {
+      return emptyList()
+    } catch (e: IllegalArgumentException) {
+      // The folder isn't there (yet), or isn't inside the granted one.
+      return emptyList()
+    }
+    return items.sortedByDescending { it.getDouble("modified") }
+  }
+
+  /**
+   * A small JPEG of a status video's first frame, cached by `key`. Returns its file path.
+   * Photos don't need this: they display straight from their content:// URI.
+   */
+  private fun statusThumbnail(uri: String, key: String): String {
+    val dir = File(context.cacheDir, "status-thumbs").apply { mkdirs() }
+    val out = File(dir, "${safeId(key)}.jpg")
+    if (out.isFile && out.length() > 0) return out.absolutePath
+    val retriever = MediaMetadataRetriever()
+    try {
+      retriever.setDataSource(context, Uri.parse(uri))
+      val frame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        ?: throw EngineException("ERR_THUMBNAIL", "No frame in this video.")
+      // About 360px on the long side: plenty for a grid tile.
+      val scale = 360f / maxOf(frame.width, frame.height)
+      val small = if (scale < 1f) {
+        Bitmap.createScaledBitmap(
+          frame,
+          (frame.width * scale).toInt().coerceAtLeast(1),
+          (frame.height * scale).toInt().coerceAtLeast(1),
+          true,
+        )
+      } else {
+        frame
+      }
+      out.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+      if (small !== frame) small.recycle()
+      frame.recycle()
+      return out.absolutePath
+    } catch (e: EngineException) {
+      throw e
+    } catch (e: Exception) {
+      out.delete()
+      throw EngineException("ERR_THUMBNAIL", "Couldn't read this video.", e)
+    } finally {
+      retriever.release()
+    }
+  }
+
+  /** Copy a status into the app's cache so it can be saved to the gallery. Returns the path. */
+  private fun copyStatus(uri: String, name: String): String {
+    val dir = File(context.cacheDir, "status-save").apply { mkdirs() }
+    val out = File(dir, name.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), "_").take(120))
+    try {
+      context.contentResolver.openInputStream(Uri.parse(uri))?.use { input ->
+        out.outputStream().use { input.copyTo(it) }
+      } ?: throw EngineException("ERR_NOT_FOUND", MISSING_STATUS)
+    } catch (e: FileNotFoundException) {
+      out.delete()
+      throw EngineException("ERR_NOT_FOUND", MISSING_STATUS, e)
+    } catch (e: SecurityException) {
+      out.delete()
+      throw EngineException("ERR_NO_ACCESS", NO_STATUS_ACCESS, e)
+    }
+    return out.absolutePath
+  }
+
   private fun safeId(id: String) = id.replace(Regex("[^A-Za-z0-9_-]"), "_").take(64)
 
   private fun download(id: String, url: String, options: DownloadOptions): Bundle {
@@ -509,6 +633,8 @@ class NoAdsEngineModule : Module() {
     private const val PREF_VERSION = "dlpVersion"
     private const val PREF_VERSION_NAME = "dlpVersionName"
 
+    private const val MISSING_STATUS = "This status is gone. WhatsApp removes them after 24 hours."
+    private const val NO_STATUS_ACCESS = "No Ads no longer has access to WhatsApp's statuses folder."
     private const val MISSING = "This file isn't on your phone anymore. It may have been moved or deleted."
 
     /**

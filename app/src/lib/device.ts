@@ -25,27 +25,33 @@ export const deviceOps: DeviceOps = {
       return { destination: 'share-sheet', fileUri: null };
     }
 
-    // writeOnly: we only ever add videos, never read the user's library.
-    const permission = await MediaLibrary.requestPermissionsAsync(true);
-    if (!permission.granted) {
-      throw new SaveError(
-        'No Ads needs permission to save to your photos. Allow it in your phone’s Settings and try again.',
-        'permission',
-      );
-    }
-    let fileUri: string | null;
-    try {
-      fileUri = await saveToAlbum(uri);
-    } catch {
-      // The album is a nicety: never lose the video over it.
-      const asset = await MediaLibrary.Asset.create(uri).catch(() => {
-        throw new SaveError('Could not save the video to your gallery.', 'failed');
-      });
-      fileUri = asset.id;
-    }
-    return { destination: 'gallery', fileUri };
+    return { destination: 'gallery', fileUri: await saveToGallery(uri) };
   },
 };
+
+/**
+ * Save a photo or video (a file:// URI) to the gallery's No Ads album. Resolves to the saved
+ * item's content:// URI, if known. Throws `SaveError`.
+ */
+export async function saveToGallery(uri: string): Promise<string | null> {
+  // writeOnly: we only ever add photos and videos, never read the user's library.
+  const permission = await MediaLibrary.requestPermissionsAsync(true);
+  if (!permission.granted) {
+    throw new SaveError(
+      'No Ads needs permission to save to your photos. Allow it in your phone’s Settings and try again.',
+      'permission',
+    );
+  }
+  try {
+    return await saveToAlbum(uri);
+  } catch {
+    // The album is a nicety: never lose the file over it.
+    const asset = await MediaLibrary.Asset.create(uri).catch(() => {
+      throw new SaveError('Could not save it to your gallery.', 'failed');
+    });
+    return asset.id;
+  }
+}
 
 /**
  * Into a "No Ads" album (on Android: Pictures/No Ads/), not loose in DCIM. Look it up first

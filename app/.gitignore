@@ -43,3 +43,6 @@ yarn-error.*
 # Local native module build output
 modules/*/android/build/
 modules/*/android/.gradle/
+
+# local build logs
+/build-*.log

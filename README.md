@@ -26,6 +26,7 @@ Instagram change something, a fix arrives without a new APK.
 - [Install on your phone](#install-on-your-phone)
 - [Settings](#settings)
 - [Instagram posts that need a login](#instagram-posts-that-need-a-login)
+- [WhatsApp statuses](#whatsapp-statuses)
 - [Things worth knowing](#things-worth-knowing)
 - [Releasing an APK](#releasing-an-apk)
 - [Development](#development)
@@ -91,6 +92,21 @@ Instagram gets suspicious) need a logged-in session:
 
 The file is copied into the app's private storage. **Treat it like a password**: it is your
 login. Using a throwaway account is safer than your main one.
+
+## WhatsApp statuses
+
+The **Status** tab shows the photos and videos from WhatsApp statuses you've viewed, and saves
+the ones you pick to the same **No Ads** album as your downloads.
+
+1. View some statuses in WhatsApp. Only statuses you've opened are on your phone, and WhatsApp
+   deletes them after 24 hours.
+2. In No Ads, open **Status** → **Allow access**. Android opens WhatsApp's statuses folder:
+   tap **Use this folder**, then **Allow**. This is needed once.
+3. Tap a status to see it full screen, then **Save to gallery**. Saved ones get a check mark.
+
+WhatsApp Business works the same way (**Use WhatsApp Business**, or **Also show WhatsApp
+Business** at the bottom of the grid). The tab refreshes when you open it, when you come back
+from WhatsApp, and when you pull down.
 
 ## Things worth knowing
 

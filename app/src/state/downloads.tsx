@@ -1,9 +1,9 @@
-import * as Haptics from 'expo-haptics';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { deviceOps } from '@/lib/device';
 import { DownloadCancelled, describeError, runDownload } from '@/lib/download';
 import { Mode, engineAvailable, nativeEngine } from '@/lib/engine';
+import { buzz } from '@/lib/haptics';
 import { displayUrl, platformOf } from '@/lib/urls';
 
 import { downloadsReducer, ActiveDownload } from './downloadsReducer';
@@ -30,11 +30,6 @@ const DownloadsContext = createContext<DownloadsContextValue | null>(null);
 
 const AUTO_DISMISS_DONE_MS = 12_000;
 
-function buzz(kind: 'success' | 'error') {
-  Haptics.notificationAsync(
-    kind === 'success' ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Error,
-  ).catch(() => undefined); // no haptics on web / some devices
-}
 
 export function DownloadsProvider({ children }: { children: React.ReactNode }) {
   const { settings } = useSettings();

@@ -59,6 +59,7 @@ export default function TabsLayout() {
       }}
     >
       <Tabs.Screen name="index" options={{ title: 'Download', tabBarIcon: icon('download-outline', 'download') }} />
+      <Tabs.Screen name="status" options={{ title: 'Status', tabBarIcon: icon('logo-whatsapp', 'logo-whatsapp') }} />
       <Tabs.Screen name="library" options={{ title: 'History', tabBarIcon: icon('time-outline', 'time') }} />
       <Tabs.Screen name="settings" options={{ title: 'Settings', tabBarIcon: icon('settings-outline', 'settings') }} />
     </Tabs>

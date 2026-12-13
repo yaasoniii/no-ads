@@ -95,3 +95,41 @@ export async function saveHistory(items: HistoryItem[]): Promise<void> {
     // non-fatal
   }
 }
+
+const STATUSES_KEY = 'noads.statuses.v1';
+/** Enough "already saved" marks for weeks of statuses; older ones are long gone from WhatsApp. */
+export const SAVED_STATUS_LIMIT = 500;
+
+export interface StatusState {
+  /** Folder grants (content:// tree URIs) from the system folder picker. */
+  folders: string[];
+  /** Keys (see statusKey) of statuses already saved, newest first. */
+  saved: string[];
+}
+
+const stringList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+
+export function parseStatusState(raw: unknown): StatusState {
+  const p = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof StatusState, unknown>>;
+  return { folders: stringList(p.folders), saved: stringList(p.saved).slice(0, SAVED_STATUS_LIMIT) };
+}
+
+export async function loadStatusState(): Promise<StatusState> {
+  try {
+    const raw = await AsyncStorage.getItem(STATUSES_KEY);
+    return parseStatusState(raw ? JSON.parse(raw) : {});
+  } catch {
+    return { folders: [], saved: [] };
+  }
+}
+
+export async function saveStatusState(state: StatusState): Promise<void> {
+  try {
+    await AsyncStorage.setItem(
+      STATUSES_KEY,
+      JSON.stringify({ folders: state.folders, saved: state.saved.slice(0, SAVED_STATUS_LIMIT) }),
+    );
+  } catch {
+    // non-fatal
+  }
+}
