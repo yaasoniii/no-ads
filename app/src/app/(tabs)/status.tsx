@@ -13,32 +13,40 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import Animated from 'react-native-reanimated';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { SavedBurst } from '@/components/SavedBurst';
 import { Button, Card, Choices, IconButton, usePressScale } from '@/components/ui';
 import { buzz } from '@/lib/haptics';
 import {
   STATUS_APPS,
+  shareStatuses,
   statusKey,
   statusesAvailable,
   type StatusApp,
   type StatusItem,
   type StatusKind,
 } from '@/lib/statuses';
-import { fadeIn, pop, rise } from '@/motion';
+import { EASE_OUT, fadeIn, pop, rise } from '@/motion';
 import { useStatuses } from '@/state/statuses';
 import { useStatusThumbnail } from '@/components/useStatusThumbnail';
 import { colors, radius, space } from '@/theme';
 
-const COLUMNS = 3;
+const COLUMNS = 2;
 const GAP = space.sm;
 
 export default function StatusScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const { loaded, connected, apps, items, refreshing, error, refresh, connect, isSaved, save } = useStatuses();
+  const { loaded, connected, apps, items, refreshing, listed, error, refresh, connect, isSaved, save } = useStatuses();
 
   const [kind, setKind] = useState<StatusKind>('image');
   /** Keys of the selected statuses. Selection mode is on while this isn't empty. */
@@ -85,9 +93,16 @@ export default function StatusScreen() {
     if (!result.ok && 'reason' in result) Alert.alert('Wrong folder', result.reason);
   };
 
+  // Switching Photos/Videos fades the new grid up into place. One value for every tile, and
+  // only the switch moves it, so tiles mounting as you scroll appear normally.
+  const reduced = useReducedMotion();
+  const gridIn = useSharedValue(1);
   const switchKind = (next: StatusKind) => {
     setKind(next);
     setSelected(new Set());
+    if (reduced) return;
+    gridIn.set(0);
+    gridIn.set(withTiming(1, { duration: 260, easing: EASE_OUT }));
   };
 
   const toggle = (item: StatusItem) => {
@@ -113,6 +128,24 @@ export default function StatusScreen() {
 
   const allSelected = shown.length > 0 && shown.every((i) => selected.has(statusKey(i)));
   const selectAll = () => setSelected(allSelected ? new Set() : new Set(shown.map(statusKey)));
+
+  const [sharing, setSharing] = useState(false);
+  const shareSelected = async () => {
+    setSharing(true);
+    try {
+      const { skipped } = await shareStatuses(shown.filter((i) => selected.has(statusKey(i))));
+      if (skipped > 0) {
+        Alert.alert(
+          skipped === 1 ? '1 status was left out' : `${skipped} statuses were left out`,
+          'WhatsApp had already removed them (statuses last 24 hours). The rest were shared.',
+        );
+      }
+    } catch (e) {
+      Alert.alert("Couldn't share", e instanceof Error ? e.message : 'Something went wrong.');
+    } finally {
+      setSharing(false);
+    }
+  };
 
   const saveSelected = async () => {
     const picked = shown.filter((i) => selected.has(statusKey(i)));
@@ -197,7 +230,10 @@ export default function StatusScreen() {
           selecting && styles.contentSelecting,
         ]}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} colors={[colors.accent]} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => refresh({ visible: true })}
+            tintColor={colors.accent} colors={[colors.accent]} />
         }
         ListHeaderComponent={
           <Animated.View entering={rise(0)} style={styles.header}>
@@ -228,7 +264,7 @@ export default function StatusScreen() {
           </Animated.View>
         }
         ListEmptyComponent={
-          refreshing ? undefined : (
+          !listed || refreshing ? undefined : (
             <Empty
               icon={kind === 'image' ? 'image-outline' : 'videocam-outline'}
               title={kind === 'image' ? 'No photo statuses' : 'No video statuses'}
@@ -255,6 +291,7 @@ export default function StatusScreen() {
             selected={selected.has(statusKey(item))}
             onPress={() => onPress(item)}
             onLongPress={() => onLongPress(item)}
+            gridIn={gridIn}
           />
         )}
       />
@@ -262,17 +299,27 @@ export default function StatusScreen() {
       {selecting ? (
         <Animated.View entering={pop} style={styles.saveBar}>
           <Button
-            label={
-              saving
-                ? `Saving ${saving.done + 1 > saving.total ? saving.total : saving.done + 1} of ${saving.total}…`
-                : unsavedPicked === 0
-                  ? 'Already saved'
-                  : `Save ${unsavedPicked} to gallery`
-            }
-            icon="download-outline"
-            onPress={saveSelected}
-            disabled={!!saving || unsavedPicked === 0}
+            label="Share"
+            icon="share-social-outline"
+            variant="secondary"
+            onPress={shareSelected}
+            loading={sharing}
+            disabled={!!saving}
           />
+          <View style={styles.saveButton}>
+            <Button
+              label={
+                saving
+                  ? `Saving ${saving.done + 1 > saving.total ? saving.total : saving.done + 1} of ${saving.total}…`
+                  : unsavedPicked === 0
+                    ? 'Already saved'
+                    : `Save ${unsavedPicked}`
+              }
+              icon="download-outline"
+              onPress={saveSelected}
+              disabled={!!saving || sharing || unsavedPicked === 0}
+            />
+          </View>
         </Animated.View>
       ) : null}
     </View>
@@ -287,7 +334,9 @@ function Tile({
   selected,
   onPress,
   onLongPress,
+  gridIn,
 }: {
+  gridIn: SharedValue<number>;
   item: StatusItem;
   size: number;
   saved: boolean;
@@ -298,43 +347,53 @@ function Tile({
 }) {
   const press = usePressScale();
   const thumb = useStatusThumbnail(item);
+  const appear = useAnimatedStyle(() => ({
+    opacity: gridIn.get(),
+    transform: [{ translateY: (1 - gridIn.get()) * 12 }],
+  }));
 
   return (
-    <Animated.View style={press.style}>
-      <Pressable
-        onPress={onPress}
-        onLongPress={onLongPress}
-        delayLongPress={300}
-        onPressIn={press.onPressIn}
-        onPressOut={press.onPressOut}
-        accessibilityRole={selecting ? 'checkbox' : 'button'}
-        accessibilityState={selecting ? { checked: selected } : undefined}
-        accessibilityLabel={`${item.kind === 'video' ? 'Video' : 'Photo'} status${saved ? ', saved' : ''}`}
-        accessibilityHint={selecting ? undefined : 'Hold to select several'}
-        style={[styles.tile, { width: size, height: (size * 4) / 3 }, selected && styles.tileSelected]}
-      >
-        {thumb ? (
-          <Image source={{ uri: thumb }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors />
-        ) : (
-          <Ionicons name={item.kind === 'video' ? 'videocam-outline' : 'image-outline'} size={26} color={colors.muted} />
-        )}
-        {selected ? <View style={styles.selectedTint} /> : null}
-        {item.kind === 'video' ? (
-          <View style={styles.playBadge}>
-            <Ionicons name="play" size={14} color={colors.text} />
+    // Two views: transforms in one style array replace each other rather than combine.
+    <Animated.View style={appear}>
+      <Animated.View style={press.style}>
+        <Pressable
+          onPress={onPress}
+          onLongPress={onLongPress}
+          delayLongPress={300}
+          onPressIn={press.onPressIn}
+          onPressOut={press.onPressOut}
+          accessibilityRole={selecting ? 'checkbox' : 'button'}
+          accessibilityState={selecting ? { checked: selected } : undefined}
+          accessibilityLabel={`${item.kind === 'video' ? 'Video' : 'Photo'} status${saved ? ', saved' : ''}`}
+          accessibilityHint={selecting ? undefined : 'Hold to select several'}
+          style={[styles.tile, { width: size, height: (size * 4) / 3 }, selected && styles.tileSelected]}
+        >
+          {thumb ? (
+            <Image source={{ uri: thumb }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors />
+          ) : (
+            <Ionicons name={item.kind === 'video' ? 'videocam-outline' : 'image-outline'} size={26} color={colors.muted} />
+          )}
+          {selected ? <View style={styles.selectedTint} /> : null}
+          {item.kind === 'video' ? (
+            <View style={styles.playBadge}>
+              <Ionicons name="play" size={14} color={colors.text} />
+            </View>
+          ) : null}
+          <View pointerEvents="none" style={styles.savedSpot}>
+            <SavedBurst active={saved} size={44} />
+            {saved ? (
+              <Animated.View entering={pop} style={styles.savedBadge}>
+                <Ionicons name="checkmark" size={14} color={colors.onAccent} />
+              </Animated.View>
+            ) : null}
           </View>
-        ) : null}
-        {saved ? (
-          <Animated.View entering={pop} style={styles.savedBadge}>
-            <Ionicons name="checkmark" size={14} color={colors.onAccent} />
-          </Animated.View>
-        ) : null}
-        {selecting ? (
-          <View style={[styles.selectCircle, selected && styles.selectCircleOn]}>
-            {selected ? <Ionicons name="checkmark" size={16} color={colors.onAccent} /> : null}
-          </View>
-        ) : null}
-      </Pressable>
+          {selecting ? (
+            <View style={[styles.selectCircle, selected && styles.selectCircleOn]}>
+              {selected ? <Ionicons name="checkmark" size={16} color={colors.onAccent} /> : null}
+            </View>
+          ) : null}
+        </Pressable>
+      </Animated.View>
     </Animated.View>
   );
 }
@@ -397,10 +456,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  savedSpot: { position: 'absolute', left: 6, top: 6, width: 22, height: 22 },
   savedBadge: {
-    position: 'absolute',
-    left: 6,
-    top: 6,
     width: 22,
     height: 22,
     borderRadius: 11,
@@ -422,7 +479,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   selectCircleOn: { backgroundColor: colors.accent, borderColor: colors.accent },
-  saveBar: { position: 'absolute', left: space.lg, right: space.lg, bottom: space.lg },
+  saveBar: { position: 'absolute', left: space.lg, right: space.lg, bottom: space.lg, flexDirection: 'row', gap: space.sm },
+  saveButton: { flex: 1 },
   footer: { marginTop: space.lg },
   empty: { alignItems: 'center', paddingTop: space.xxl * 2, gap: space.sm, paddingHorizontal: space.xl },
   emptyTitle: { color: colors.text, fontSize: 18, fontWeight: '700' },

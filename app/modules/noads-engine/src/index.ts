@@ -49,6 +49,8 @@ interface NoAdsEngineNative {
   statusThumbnail(uri: string, key: string): Promise<string>;
   /** Copy a status into the app's cache; resolves to its path. */
   copyStatus(uri: string, name: string): Promise<string>;
+  /** Open the share sheet with these statuses (parallel lists: uri, file name, MIME type). */
+  shareStatuses(uris: string[], names: string[], mimes: string[]): Promise<{ shared: number; skipped: number }>;
   addListener(event: 'onProgress', listener: (event: EngineEvent) => void): EventSubscription;
 }
 

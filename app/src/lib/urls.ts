@@ -5,6 +5,14 @@ export type Platform =
   | 'twitter'
   | 'facebook'
   | 'reddit'
+  | 'pinterest'
+  | 'snapchat'
+  | 'threads'
+  | 'tumblr'
+  | 'vimeo'
+  | 'twitch'
+  | 'soundcloud'
+  | 'linkedin'
   | 'other';
 
 const URL_PATTERN = /https?:\/\/[^\s<>"'`]+/gi;
@@ -48,11 +56,23 @@ const PLATFORM_HOSTS: readonly (readonly [Platform, readonly string[]])[] = [
   ['twitter', ['twitter.com', 'x.com', 't.co']],
   ['facebook', ['facebook.com', 'fb.watch', 'fb.com']],
   ['reddit', ['reddit.com', 'redd.it']],
+  ['pinterest', ['pinterest.com', 'pin.it']],
+  ['snapchat', ['snapchat.com']],
+  ['threads', ['threads.net', 'threads.com']],
+  ['tumblr', ['tumblr.com']],
+  ['vimeo', ['vimeo.com']],
+  ['twitch', ['twitch.tv']],
+  ['soundcloud', ['soundcloud.com']],
+  ['linkedin', ['linkedin.com', 'lnkd.in']],
 ];
+
+// Pinterest also runs country sites: pinterest.co.uk, pinterest.de, pinterest.com.au, ...
+const PINTEREST_COUNTRY = /(^|\.)pinterest\.(?:[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/;
 
 export function platformOf(url: string): Platform {
   const host = hostOf(url);
   if (!host) return 'other';
+  if (PINTEREST_COUNTRY.test(host)) return 'pinterest';
   for (const [platform, domains] of PLATFORM_HOSTS) {
     if (domains.some((d) => host === d || host.endsWith(`.${d}`))) return platform;
   }
@@ -66,6 +86,14 @@ export const PLATFORM_LABEL: Record<Platform, string> = {
   twitter: 'X',
   facebook: 'Facebook',
   reddit: 'Reddit',
+  pinterest: 'Pinterest',
+  snapchat: 'Snapchat',
+  threads: 'Threads',
+  tumblr: 'Tumblr',
+  vimeo: 'Vimeo',
+  twitch: 'Twitch',
+  soundcloud: 'SoundCloud',
+  linkedin: 'LinkedIn',
   other: 'Link',
 };
 

@@ -1,6 +1,7 @@
 package expo.modules.noadsengine
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -14,6 +15,7 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import android.util.Log
+import androidx.core.content.FileProvider
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -133,6 +135,10 @@ class NoAdsEngineModule : Module() {
 
     AsyncFunction("copyStatus") { uri: String, name: String, promise: Promise ->
       background(promise) { copyStatus(uri, name) }
+    }
+
+    AsyncFunction("shareStatuses") { uris: List<String>, names: List<String>, mimes: List<String>, promise: Promise ->
+      background(promise) { shareStatuses(uris, names, mimes) }
     }
 
     OnDestroy {
@@ -433,9 +439,71 @@ class NoAdsEngineModule : Module() {
     }
   }
 
-  /** Copy a status into the app's cache so it can be saved to the gallery. Returns the path. */
-  private fun copyStatus(uri: String, name: String): String {
-    val dir = File(context.cacheDir, "status-save").apply { mkdirs() }
+  /**
+   * Open the share sheet with these statuses (one or several). They're copied into the cache
+   * first and shared through expo-sharing's FileProvider, which covers the cache folder, so
+   * the receiving app gets ordinary readable files.
+   *
+   * Each share gets its own folder, so a second share (a double tap) never deletes files the
+   * first is still handing over; folders from earlier shares are pruned after an hour. Statuses
+   * that have vanished meanwhile are skipped rather than failing the batch. Returns how many
+   * were shared and skipped; fails only if none could be read.
+   */
+  private fun shareStatuses(uris: List<String>, names: List<String>, mimes: List<String>): Bundle {
+    val root = File(context.cacheDir, "status-share")
+    val cutoff = System.currentTimeMillis() - 60 * 60_000
+    root.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.deleteRecursively() }
+    val dir = File(root, "${System.currentTimeMillis()}-${(1000..9999).random()}")
+
+    val files = ArrayList<File>()
+    val types = ArrayList<String>()
+    val used = HashSet<String>()
+    var lastError: EngineException? = null
+    for (i in uris.indices) {
+      // Two statuses can share a name (WhatsApp and Business); never let one overwrite the other.
+      val wanted = names.getOrElse(i) { "status-$i" }
+      val name = if (used.add(wanted.lowercase())) wanted else "${i + 1}-$wanted".also { used.add(it.lowercase()) }
+      try {
+        files.add(File(copyStatus(uris[i], name, dir)))
+        types.add(mimes.getOrElse(i) { "application/octet-stream" })
+      } catch (e: EngineException) {
+        lastError = e
+      }
+    }
+    if (files.isEmpty()) throw lastError ?: EngineException("ERR_NOT_FOUND", MISSING_STATUS)
+
+    val authority = "${context.packageName}.SharingFileProvider"
+    val shared = ArrayList(files.map { FileProvider.getUriForFile(context, authority, it) })
+    // One type for all: the exact one if they agree, else "image/*" / "video/*", else anything.
+    val type = types.distinct().singleOrNull()
+      ?: types.map { it.substringBefore('/') }.distinct().singleOrNull()?.let { "$it/*" }
+      ?: "*/*"
+
+    val send = if (shared.size == 1) {
+      Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, shared[0])
+    } else {
+      Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, shared)
+    }
+    send.type = type
+    // ClipData carries the read grant to whichever app is picked.
+    send.clipData = ClipData.newUri(context.contentResolver, "Statuses", shared[0]).apply {
+      shared.drop(1).forEach { addItem(ClipData.Item(it)) }
+    }
+    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+    val chooser = Intent.createChooser(send, null)
+    val activity = appContext.currentActivity
+    if (activity != null) activity.startActivity(chooser)
+    else context.startActivity(chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    return Bundle().apply {
+      putInt("shared", files.size)
+      putInt("skipped", uris.size - files.size)
+    }
+  }
+
+  /** Copy a status into the app's cache (to save or share it). Returns the path. */
+  private fun copyStatus(uri: String, name: String, dir: File = File(context.cacheDir, "status-save")): String {
+    dir.mkdirs()
     val out = File(dir, name.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), "_").take(120))
     try {
       context.contentResolver.openInputStream(Uri.parse(uri))?.use { input ->

@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
-import React from 'react';
+import * as Haptics from 'expo-haptics';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import type { Mode } from '@/lib/engine';
 import type { Platform } from '@/lib/urls';
-import { EASE_OUT } from '@/motion';
+import { EASE_IN_OUT, EASE_OUT } from '@/motion';
 import { colors, radius, space } from '@/theme';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
@@ -124,7 +125,11 @@ export function Segmented({
   );
 }
 
-/** A row of mutually exclusive choices. */
+/**
+ * A row of mutually exclusive choices. The highlight is one pill that glides to the chosen
+ * option (measured once with onLayout, then moved with transform + width on the UI thread),
+ * with a selection tick on the press.
+ */
 export function Choices<T extends string>({
   value,
   onChange,
@@ -134,8 +139,41 @@ export function Choices<T extends string>({
   onChange: (value: T) => void;
   options: { value: T; label: string; icon?: IconName }[];
 }) {
+  const reduced = useReducedMotion();
+  const [layouts, setLayouts] = useState<Partial<Record<T, { x: number; width: number }>>>({});
+  const x = useSharedValue(0);
+  const width = useSharedValue(0);
+  const placed = useSharedValue(0);
+
+  useEffect(() => {
+    const l = layouts[value];
+    if (!l) return;
+    // The first placement jumps: nothing should glide in from the left on screen open.
+    if (placed.get() === 0 || reduced) {
+      x.set(l.x);
+      width.set(l.width);
+      placed.set(1);
+      return;
+    }
+    x.set(withTiming(l.x, { duration: 250, easing: EASE_IN_OUT }));
+    width.set(withTiming(l.width, { duration: 250, easing: EASE_IN_OUT }));
+  }, [value, layouts, reduced, x, width, placed]);
+
+  const pill = useAnimatedStyle(() => ({
+    transform: [{ translateX: x.get() }],
+    width: width.get(),
+    opacity: placed.get(),
+  }));
+
+  const choose = (next: T) => {
+    if (next === value) return;
+    Haptics.selectionAsync().catch(() => undefined);
+    onChange(next);
+  };
+
   return (
     <View style={styles.segmented} accessibilityRole="radiogroup">
+      <Animated.View pointerEvents="none" style={[styles.pill, pill]} />
       {options.map((o) => {
         const selected = o.value === value;
         return (
@@ -144,8 +182,14 @@ export function Choices<T extends string>({
             accessibilityRole="radio"
             accessibilityState={{ selected }}
             accessibilityLabel={o.label}
-            onPress={() => onChange(o.value)}
-            style={[styles.segment, selected && styles.segmentSelected]}
+            onPress={() => choose(o.value)}
+            onLayout={(e) => {
+              const { x: lx, width: lw } = e.nativeEvent.layout;
+              setLayouts((prev) =>
+                prev[o.value]?.x === lx && prev[o.value]?.width === lw ? prev : { ...prev, [o.value]: { x: lx, width: lw } },
+              );
+            }}
+            style={styles.segment}
           >
             {o.icon ? <Ionicons name={o.icon} size={18} color={selected ? colors.text : colors.muted} /> : null}
             <Text style={[styles.segmentLabel, selected && { color: colors.text }]}>{o.label}</Text>
@@ -160,9 +204,17 @@ const PLATFORM_ICON: Record<Platform, IconName> = {
   tiktok: 'logo-tiktok',
   instagram: 'logo-instagram',
   youtube: 'logo-youtube',
-  twitter: 'logo-twitter',
+  twitter: 'logo-x',
   facebook: 'logo-facebook',
   reddit: 'logo-reddit',
+  pinterest: 'logo-pinterest',
+  snapchat: 'logo-snapchat',
+  threads: 'logo-threads',
+  tumblr: 'logo-tumblr',
+  vimeo: 'logo-vimeo',
+  twitch: 'logo-twitch',
+  soundcloud: 'logo-soundcloud',
+  linkedin: 'logo-linkedin',
   other: 'link-outline',
 };
 
@@ -212,7 +264,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
   },
-  segmentSelected: { backgroundColor: colors.surfaceHigh },
+  // The moving highlight: absolutely placed with no children, so animating its width
+  // re-lays-out nothing else and keeps its rounded corners.
+  pill: { position: 'absolute', top: 4, bottom: 4, left: 0, borderRadius: radius.sm, backgroundColor: colors.surfaceHigh },
   segmentLabel: { color: colors.muted, fontSize: 15, fontWeight: '600' },
   card: {
     backgroundColor: colors.surface,

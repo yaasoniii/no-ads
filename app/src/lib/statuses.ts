@@ -138,3 +138,22 @@ export async function saveStatus(item: StatusItem): Promise<string | null> {
     }
   }
 }
+
+/**
+ * Open the share sheet with one or more statuses. Ones that have vanished are skipped; resolves
+ * to how many were. Throws `StatusError` only when none could be shared.
+ */
+export async function shareStatuses(items: StatusItem[]): Promise<{ skipped: number }> {
+  if (!NoAdsEngine) throw new StatusError('Sharing statuses needs the Android app.', 'failed');
+  if (items.length === 0) return { skipped: 0 };
+  try {
+    const { skipped } = await NoAdsEngine.shareStatuses(
+      items.map((i) => i.uri),
+      items.map((i) => i.name),
+      items.map((i) => i.mime),
+    );
+    return { skipped };
+  } catch (error) {
+    throw toStatusError(error, "Couldn't share these statuses.");
+  }
+}

@@ -6,10 +6,11 @@ import { FlatList, Image, StyleSheet, Text, View, useWindowDimensions } from 're
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { SavedBurst, useSavedBump } from '@/components/SavedBurst';
 import { Button, IconButton } from '@/components/ui';
 import { useStatusThumbnail } from '@/components/useStatusThumbnail';
 import { buzz } from '@/lib/haptics';
-import { statusKey, type StatusItem } from '@/lib/statuses';
+import { shareStatuses, statusKey, type StatusItem } from '@/lib/statuses';
 import { fadeIn, pop } from '@/motion';
 import { useStatuses } from '@/state/statuses';
 import { colors, space } from '@/theme';
@@ -49,6 +50,20 @@ export default function StatusPreview() {
     setCurrentKey(statusKey(visible));
     setMessage(null);
   }, []);
+
+  const [sharing, setSharing] = useState(false);
+  const onShare = async () => {
+    // One share at a time: a double tap would otherwise open the share sheet twice.
+    if (!current || sharing) return;
+    setSharing(true);
+    try {
+      await shareStatuses([current]);
+    } catch (e) {
+      setMessage({ ok: false, text: e instanceof Error ? e.message : "Couldn't share it." });
+    } finally {
+      setSharing(false);
+    }
+  };
 
   const onSave = async () => {
     if (!current) return;
@@ -114,6 +129,8 @@ export default function StatusPreview() {
             {index + 1} / {pages.length}
           </Text>
         ) : null}
+        <View style={styles.flex} />
+        {current ? <IconButton icon="share-social-outline" label="Share" onPress={onShare} color={colors.text} /> : null}
       </View>
 
       {current ? (
@@ -130,17 +147,31 @@ export default function StatusPreview() {
               </Text>
             </Animated.View>
           ) : null}
-          <Button
-            label={saved ? 'Saved' : 'Save to gallery'}
-            icon={saved ? 'checkmark' : 'download-outline'}
-            variant={saved ? 'secondary' : 'primary'}
-            onPress={onSave}
-            loading={saving}
-            disabled={saved}
-          />
+          <SaveButton key={currentKey} saved={saved} saving={saving} onSave={onSave} />
         </View>
       ) : null}
     </View>
+  );
+}
+
+/**
+ * Save, celebrating the moment it works. Keyed by the status on screen, so swiping to one that
+ * was saved earlier shows "Saved" quietly instead of celebrating again.
+ */
+function SaveButton({ saved, saving, onSave }: { saved: boolean; saving: boolean; onSave: () => void }) {
+  const bump = useSavedBump(saved);
+  return (
+    <Animated.View style={bump}>
+      <Button
+        label={saved ? 'Saved' : 'Save to gallery'}
+        icon={saved ? 'checkmark' : 'download-outline'}
+        variant={saved ? 'secondary' : 'primary'}
+        onPress={onSave}
+        loading={saving}
+        disabled={saved}
+      />
+      <SavedBurst active={saved} size={140} />
+    </Animated.View>
   );
 }
 
@@ -165,6 +196,7 @@ function StatusVideo({ item }: { item: StatusItem }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#000' },
+  flex: { flex: 1 },
   media: { flex: 1 },
   top: {
     position: 'absolute',

@@ -80,6 +80,18 @@ describe('hostOf / platformOf', () => {
     ['https://twitter.com/a/status/1', 'twitter'],
     ['https://fb.watch/abc', 'facebook'],
     ['https://v.redd.it/abc', 'reddit'],
+    ['https://www.pinterest.com/pin/123/', 'pinterest'],
+    ['https://pin.it/abc', 'pinterest'],
+    ['https://za.pinterest.com/pin/123/', 'pinterest'],
+    ['https://www.pinterest.co.uk/pin/123/', 'pinterest'],
+    ['https://pinterest.de/pin/123/', 'pinterest'],
+    ['https://www.pinterest.com.au/pin/123/', 'pinterest'],
+    ['https://www.snapchat.com/spotlight/abc', 'snapchat'],
+    ['https://www.threads.net/@a/post/abc', 'threads'],
+    ['https://vimeo.com/123', 'vimeo'],
+    ['https://www.twitch.tv/videos/1', 'twitch'],
+    ['https://on.soundcloud.com/abc', 'soundcloud'],
+    ['https://lnkd.in/abc', 'linkedin'],
     ['https://example.com/v.mp4', 'other'],
   ])('%s -> %s', (url, platform) => {
     expect(platformOf(url)).toBe(platform);
@@ -89,6 +101,8 @@ describe('hostOf / platformOf', () => {
     expect(platformOf('https://nottiktok.com/x')).toBe('other');
     expect(platformOf('https://tiktok.com.evil.example/x')).toBe('other');
     expect(platformOf('https://evil.example/?u=tiktok.com')).toBe('other');
+    expect(platformOf('https://pinterest.evil.example/x')).toBe('other');
+    expect(platformOf('https://notpinterest.com/x')).toBe('other');
   });
 });
 

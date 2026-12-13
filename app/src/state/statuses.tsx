@@ -25,10 +25,14 @@ interface StatusesContextValue {
   /** Which apps the granted folders cover. */
   apps: StatusApp[];
   items: StatusItem[];
+  /** True only while a pull-to-refresh runs; background reads never show a spinner. */
   refreshing: boolean;
+  /** True once the folders have been read at least once (until then, don't claim it's empty). */
+  listed: boolean;
   /** Set when the last refresh failed for a reason other than a lost grant. */
   error: string | null;
-  refresh: () => Promise<void>;
+  /** Re-read the folders. `{ visible: true }` shows the pull-to-refresh spinner meanwhile. */
+  refresh: (options?: { visible?: boolean }) => Promise<void>;
   /** Open the system folder picker on `app`'s statuses folder and keep the grant. */
   connect: (app: StatusApp) => Promise<ConnectResult>;
   isSaved: (item: StatusItem) => boolean;
@@ -43,6 +47,9 @@ export function StatusesProvider({ children }: { children: React.ReactNode }) {
   const [loaded, setLoaded] = useState(false);
   const [items, setItems] = useState<StatusItem[]>([]);
   const [refreshing, setRefreshing] = useState(false);
+  const [listed, setListed] = useState(false);
+  const reading = useRef(false);
+  const readAgain = useRef(false);
   const [error, setError] = useState<string | null>(null);
   // Newest state for callbacks that run across awaits.
   const latest = useRef(state);
@@ -53,6 +60,51 @@ export function StatusesProvider({ children }: { children: React.ReactNode }) {
     void saveStatusState(next);
   }, []);
 
+  const refresh = useCallback(
+    async ({ visible = false }: { visible?: boolean } = {}) => {
+      if (visible) setRefreshing(true);
+      // Startup, focus, app resume and connect can all ask while a read runs. Never drop one:
+      // mark it and read once more when the current read ends, so the newest folder list
+      // (say, one just connected) is always the last one read.
+      if (reading.current) {
+        readAgain.current = true;
+        return;
+      }
+      reading.current = true;
+      try {
+        do {
+          readAgain.current = false;
+          const folders = latest.current.folders;
+          const found = new Map<string, StatusItem>();
+          const lost: string[] = [];
+          let failure: string | null = null;
+          for (const folder of folders) {
+            try {
+              for (const item of await listStatuses(folder)) found.set(statusKey(item), item);
+            } catch (e) {
+              if (e instanceof StatusError && e.kind === 'no-access') lost.push(folder);
+              else failure = e instanceof Error ? e.message : "Couldn't read WhatsApp's statuses.";
+            }
+          }
+          // A grant the user revoked (or lost to a reinstall) is dropped, so they're asked again.
+          if (lost.length > 0) {
+            commit({ ...latest.current, folders: latest.current.folders.filter((f) => !lost.includes(f)) });
+          }
+          setItems([...found.values()].sort((a, b) => b.modified - a.modified));
+          setError(failure);
+        } while (readAgain.current);
+      } finally {
+        // Even if something unexpected throws, never leave the list "loading" or the reader busy.
+        reading.current = false;
+        setListed(true);
+        setRefreshing(false);
+      }
+    },
+    [commit],
+  );
+
+  // Load the saved folder grants, then read the statuses straight away, so the tab is ready
+  // with them before it's ever opened.
   useEffect(() => {
     let cancelled = false;
     loadStatusState().then((stored) => {
@@ -60,37 +112,12 @@ export function StatusesProvider({ children }: { children: React.ReactNode }) {
       latest.current = stored;
       setState(stored);
       setLoaded(true);
+      void refresh();
     });
     return () => {
       cancelled = true;
     };
-  }, []);
-
-  const refresh = useCallback(async () => {
-    const folders = latest.current.folders;
-    if (folders.length === 0) {
-      setItems([]);
-      return;
-    }
-    setRefreshing(true);
-    setError(null);
-    const found = new Map<string, StatusItem>();
-    const lost: string[] = [];
-    let failure: string | null = null;
-    for (const folder of folders) {
-      try {
-        for (const item of await listStatuses(folder)) found.set(statusKey(item), item);
-      } catch (e) {
-        if (e instanceof StatusError && e.kind === 'no-access') lost.push(folder);
-        else failure = e instanceof Error ? e.message : "Couldn't read WhatsApp's statuses.";
-      }
-    }
-    // A grant the user revoked (or lost to a reinstall) is dropped, so they're asked again.
-    if (lost.length > 0) commit({ ...latest.current, folders: latest.current.folders.filter((f) => !lost.includes(f)) });
-    setItems([...found.values()].sort((a, b) => b.modified - a.modified));
-    setError(failure);
-    setRefreshing(false);
-  }, [commit]);
+  }, [refresh]);
 
   const connect = useCallback(
     async (app: StatusApp): Promise<ConnectResult> => {
@@ -108,7 +135,8 @@ export function StatusesProvider({ children }: { children: React.ReactNode }) {
       }
       const folders = [picked, ...latest.current.folders.filter((f) => f !== picked)];
       commit({ ...latest.current, folders });
-      await refresh();
+      // Visible: the grid shows the spinner, not "No statuses", while the new folder is read.
+      await refresh({ visible: true });
       return { ok: true };
     },
     [commit, refresh],
@@ -146,13 +174,14 @@ export function StatusesProvider({ children }: { children: React.ReactNode }) {
       apps,
       items,
       refreshing,
+      listed,
       error,
       refresh,
       connect,
       isSaved,
       save,
     }),
-    [loaded, state.folders.length, apps, items, refreshing, error, refresh, connect, isSaved, save],
+    [loaded, state.folders.length, apps, items, refreshing, listed, error, refresh, connect, isSaved, save],
   );
   return <StatusesContext.Provider value={value}>{children}</StatusesContext.Provider>;
 }
