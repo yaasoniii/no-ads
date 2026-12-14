@@ -178,7 +178,7 @@ function SaveButton({ saved, saving, onSave }: { saved: boolean; saving: boolean
 /** Only the page on screen gets a player; the others show a still frame. */
 function VideoPage({ item, active }: { item: StatusItem; active: boolean }) {
   const thumb = useStatusThumbnail(item);
-  if (active) return <StatusVideo item={item} />;
+  if (active) return <StatusVideo item={item} poster={thumb} />;
   return thumb ? (
     <Image source={{ uri: thumb }} style={styles.media} resizeMode="contain" accessibilityIgnoresInvertColors />
   ) : (
@@ -186,12 +186,39 @@ function VideoPage({ item, active }: { item: StatusItem; active: boolean }) {
   );
 }
 
-function StatusVideo({ item }: { item: StatusItem }) {
+/**
+ * The playing video, with its still frame on top until the player has drawn a frame of its own.
+ * A photo posted with music is a video of one still frame, which the player can fail to show:
+ * the poster keeps the photo on screen while the music plays.
+ */
+function StatusVideo({ item, poster }: { item: StatusItem; poster: string | null }) {
+  const [drawn, setDrawn] = useState(false);
   const player = useVideoPlayer(item.uri, (p) => {
     p.loop = true;
     p.play();
   });
-  return <VideoView player={player} style={styles.media} contentFit="contain" nativeControls />;
+  return (
+    <View style={styles.media}>
+      <VideoView
+        player={player}
+        style={styles.media}
+        contentFit="contain"
+        nativeControls
+        // TextureView draws a single-frame video that SurfaceView can leave black.
+        surfaceType="textureView"
+        onFirstFrameRender={() => setDrawn(true)}
+      />
+      {poster && !drawn ? (
+        <Image
+          source={{ uri: poster }}
+          style={StyleSheet.absoluteFill}
+          resizeMode="contain"
+          pointerEvents="none"
+          accessibilityIgnoresInvertColors
+        />
+      ) : null}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
