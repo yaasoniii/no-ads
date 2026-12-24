@@ -1,4 +1,16 @@
-import { Easing, FadeIn, FadeOut, Keyframe, LinearTransition } from 'react-native-reanimated';
+import { useEffect } from 'react';
+import {
+  Easing,
+  FadeIn,
+  FadeOut,
+  Keyframe,
+  LinearTransition,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from 'react-native-reanimated';
 
 /** Strong ease-out: for anything entering, leaving, or settling. Never ease-in on UI. */
 export const EASE_OUT = Easing.bezierFn(0.23, 1, 0.32, 1);
@@ -33,3 +45,33 @@ export const rise = (index: number) =>
   })
     .duration(300)
     .delay(index * 60);
+
+/*
+ * Style-driven versions of `pop` and `rise`, for views whose surroundings can change size while
+ * they appear (a title that wraps, a line of text above). An `entering` layout animation can
+ * leave the view stranded where it was when the animation began; these only touch opacity and
+ * transform, so the view always follows the layout. Run once, when the calling component mounts.
+ */
+export function usePopIn() {
+  const reduced = useReducedMotion();
+  const t = useSharedValue(reduced ? 1 : 0);
+  useEffect(() => {
+    t.set(withTiming(1, { duration: 220, easing: EASE_OUT }));
+  }, [t]);
+  return useAnimatedStyle(() => ({
+    opacity: t.get(),
+    transform: [{ scale: 0.85 + 0.15 * t.get() }],
+  }));
+}
+
+export function useRiseIn(index: number) {
+  const reduced = useReducedMotion();
+  const t = useSharedValue(reduced ? 1 : 0);
+  useEffect(() => {
+    t.set(withDelay(index * 60, withTiming(1, { duration: 300, easing: EASE_OUT })));
+  }, [t, index]);
+  return useAnimatedStyle(() => ({
+    opacity: t.get(),
+    transform: [{ translateY: 10 * (1 - t.get()) }],
+  }));
+}

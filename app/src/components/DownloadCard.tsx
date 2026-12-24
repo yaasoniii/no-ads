@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, ViewStyle } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -11,7 +11,7 @@ import Animated, {
 
 import { statusText } from '@/lib/format';
 import { displayUrl } from '@/lib/urls';
-import { cardEnter, cardExit, fadeIn, pop, reflow } from '@/motion';
+import { cardEnter, cardExit, fadeIn, reflow, usePopIn } from '@/motion';
 import { ActiveDownload } from '@/state/downloadsReducer';
 import { colors, radius, space } from '@/theme';
 
@@ -86,16 +86,8 @@ export function DownloadCard({
                 {title}
               </Animated.Text>
               <View style={styles.statusRow}>
-                {done ? (
-                  <Animated.View entering={pop}>
-                    <Ionicons name="checkmark-circle" size={16} color={colors.accent} />
-                  </Animated.View>
-                ) : null}
-                {failed ? (
-                  <Animated.View entering={pop}>
-                    <Ionicons name="alert-circle" size={16} color={colors.danger} />
-                  </Animated.View>
-                ) : null}
+                {done ? <StatusIcon name="checkmark-circle" color={colors.accent} /> : null}
+                {failed ? <StatusIcon name="alert-circle" color={colors.danger} /> : null}
                 <Text
                   style={[styles.status, done && { color: colors.accent }, failed && { color: colors.danger }]}
                   numberOfLines={failed ? 4 : 1}
@@ -107,14 +99,14 @@ export function DownloadCard({
             </View>
             <View style={styles.actions}>
               {done && item.fileUri ? (
-                <Animated.View entering={pop}>
+                <PopIn>
                   <IconButton
                     icon={item.mode === 'audio' ? 'musical-notes' : 'play'}
                     label={item.mode === 'audio' ? 'Play' : 'Open video'}
                     onPress={onOpen}
                     color={colors.accent}
                   />
-                </Animated.View>
+                </PopIn>
               ) : null}
               {failed ? <IconButton icon="refresh" label="Try again" onPress={onRetry} color={colors.text} /> : null}
               <IconButton
@@ -135,6 +127,21 @@ export function DownloadCard({
   );
 }
 
+/** The check or alert beside the status line. Like the play button, it pops in without a layout
+ *  animation, since the title above often arrives (and wraps) at the same moment, moving the row. */
+function StatusIcon({ name, color }: { name: React.ComponentProps<typeof Ionicons>['name']; color: string }) {
+  return (
+    <PopIn style={styles.statusIcon}>
+      <Ionicons name={name} size={16} color={color} />
+    </PopIn>
+  );
+}
+
+function PopIn({ style, children }: { style?: ViewStyle; children: React.ReactNode }) {
+  const pop = usePopIn();
+  return <Animated.View style={[style, pop]}>{children}</Animated.View>;
+}
+
 const styles = StyleSheet.create({
   card: { gap: space.md, padding: space.md },
   cardDone: { borderColor: 'rgba(52, 211, 153, 0.45)' },
@@ -152,6 +159,8 @@ const styles = StyleSheet.create({
   body: { flex: 1, gap: 4 },
   title: { color: colors.text, fontSize: 15, fontWeight: '600' },
   statusRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 4 },
-  status: { color: colors.muted, fontSize: 13, flexShrink: 1 },
+  status: { color: colors.muted, fontSize: 13, lineHeight: 18, flexShrink: 1 },
+  // Centred on the first line of the status text, however many lines it wraps to.
+  statusIcon: { height: 18, justifyContent: 'center' },
   actions: { flexDirection: 'row' },
 });

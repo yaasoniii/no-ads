@@ -12,7 +12,7 @@ import { openSaved } from '@/lib/openSaved';
 import { PLATFORM_LABEL, findLink, platformOf } from '@/lib/urls';
 import { useDownloads } from '@/state/downloads';
 import { useEngine } from '@/state/engine';
-import { EASE_OUT, cardExit, fadeIn, fadeOut, pop, reflow, rise } from '@/motion';
+import { EASE_OUT, cardExit, fadeIn, fadeOut, pop, rise, useRiseIn } from '@/motion';
 import { colors, radius, space } from '@/theme';
 
 export default function DownloadScreen() {
@@ -165,20 +165,30 @@ export default function DownloadScreen() {
             ))}
           </View>
         ) : (
-          <Animated.View entering={rise(3)} exiting={cardExit} layout={reflow}>
-            <Card style={styles.tip}>
-              <Ionicons name="share-outline" size={22} color={colors.accent} />
-              <View style={styles.flex}>
-                <Text style={styles.tipTitle}>Faster: use the Share button</Text>
-                <Text style={styles.tipBody}>
-                  In TikTok or Instagram, tap Share, then pick No Ads. The video lands in your gallery, no pasting needed.
-                </Text>
-              </View>
-            </Card>
-          </Animated.View>
+          <ShareTip />
         )}
       </ScrollView>
     </KeyboardAvoidingView>
+  );
+}
+
+/** The share tip under the composer. It rises in with a style, not an `entering` layout animation:
+ *  the composer above changes height (Paste button vs link chip, an error line), and a layout
+ *  animation could leave the tip stranded on top of the Download button. */
+function ShareTip() {
+  const style = useRiseIn(3);
+  return (
+    <Animated.View exiting={cardExit} style={style}>
+      <Card style={styles.tip}>
+        <Ionicons name="share-outline" size={22} color={colors.accent} />
+        <View style={styles.flex}>
+          <Text style={styles.tipTitle}>Faster: use the Share button</Text>
+          <Text style={styles.tipBody}>
+            In TikTok or Instagram, tap Share, then pick No Ads. The video lands in your gallery, no pasting needed.
+          </Text>
+        </View>
+      </Card>
+    </Animated.View>
   );
 }
 
