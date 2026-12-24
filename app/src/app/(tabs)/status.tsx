@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   AppState,
@@ -44,6 +44,9 @@ import { MAX_CONTENT, centered, colors, radius, space } from '@/theme';
 const GAP = space.sm;
 /** Tiles stay about this wide or wider: two columns on a phone, more on DeX or a tablet. */
 const MIN_TILE = 150;
+/** No selection. One shared instance, so clearing an empty selection changes nothing and
+ *  re-renders nothing. */
+const NONE: ReadonlySet<string> = new Set();
 /** The pager's pages, in order: swipe left for videos. */
 const KINDS: StatusKind[] = ['image', 'video'];
 
@@ -55,17 +58,29 @@ export default function StatusScreen() {
 
   const [kind, setKind] = useState<StatusKind>('image');
   /** Keys of the selected statuses. Selection mode is on while this isn't empty. */
-  const [picked, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [picked, setSelected] = useState<ReadonlySet<string>>(NONE);
   const [saving, setSaving] = useState<{ done: number; total: number } | null>(null);
 
   const photos = useMemo(() => items.filter((i) => i.kind === 'image'), [items]);
   const videos = useMemo(() => items.filter((i) => i.kind === 'video'), [items]);
   const shown = kind === 'image' ? photos : videos;
   // Only what's still there: WhatsApp may delete a selected status while you're choosing.
+  const kindOptions = useMemo(
+    () => [
+      { value: 'image' as const, label: `Photos (${photos.length})`, icon: 'image-outline' as const },
+      { value: 'video' as const, label: `Videos (${videos.length})`, icon: 'videocam-outline' as const },
+    ],
+    [photos.length, videos.length],
+  );
+  // Measured against every status, not the page in view: a selection is cleared on a page
+  // switch anyway, and this way a switch doesn't make a new set (which would re-render every
+  // tile on both pages). Same instance back when nothing was dropped, for the same reason.
   const selected = useMemo(() => {
-    const present = new Set(shown.map(statusKey));
-    return new Set([...picked].filter((k) => present.has(k)));
-  }, [picked, shown]);
+    if (picked.size === 0) return NONE;
+    const present = new Set(items.map(statusKey));
+    const kept = [...picked].filter((k) => present.has(k));
+    return kept.length === picked.size ? picked : new Set(kept);
+  }, [picked, items]);
   const selecting = selected.size > 0;
 
   // Statuses come and go all day: re-read the folder whenever the tab is opened, and when the
@@ -86,7 +101,7 @@ export default function StatusScreen() {
     useCallback(() => {
       if (!selecting) return;
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-        setSelected(new Set());
+        setSelected(NONE);
         return true;
       });
       return () => sub.remove();
@@ -110,10 +125,8 @@ export default function StatusScreen() {
   const settleKind = useCallback((index: number) => {
     const next = KINDS[index];
     if (!next) return;
-    setKind((prev) => {
-      if (prev !== next) setSelected(new Set());
-      return next;
-    });
+    setKind(next);
+    setSelected(NONE);
   }, []);
   useAnimatedReaction(
     () => Math.round(page.get()),
@@ -127,8 +140,9 @@ export default function StatusScreen() {
     // Only on a new width: a change of kind scrolls on its own.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [width]);
+  // A tap only starts the slide. The re-render follows from the scroll, halfway across, the
+  // same as a swipe: doing it on the tap put React's work on the slide's first frame.
   const switchKind = (next: StatusKind) => {
-    settleKind(KINDS.indexOf(next));
     pager.current?.scrollTo({ x: KINDS.indexOf(next) * width, animated: !reduced });
   };
 
@@ -153,8 +167,17 @@ export default function StatusScreen() {
     toggle(item);
   };
 
+  // Tiles get press handlers that never change, so a memoised tile re-renders only when its
+  // own props do. They call whatever the latest handlers are.
+  const handlers = useRef({ onPress, onLongPress });
+  useLayoutEffect(() => {
+    handlers.current = { onPress, onLongPress };
+  });
+  const pressTile = useCallback((item: StatusItem) => handlers.current.onPress(item), []);
+  const holdTile = useCallback((item: StatusItem) => handlers.current.onLongPress(item), []);
+
   const allSelected = shown.length > 0 && shown.every((i) => selected.has(statusKey(i)));
-  const selectAll = () => setSelected(allSelected ? new Set() : new Set(shown.map(statusKey)));
+  const selectAll = () => setSelected(allSelected ? NONE : new Set(shown.map(statusKey)));
 
   const [sharing, setSharing] = useState(false);
   const shareSelected = async () => {
@@ -189,7 +212,7 @@ export default function StatusScreen() {
       setSaving({ done: n + 1, total: todo.length });
     }
     setSaving(null);
-    setSelected(new Set());
+    setSelected(NONE);
     if (failed > 0) {
       buzz('error');
       Alert.alert(
@@ -287,8 +310,8 @@ export default function StatusScreen() {
           saved={isSaved(item)}
           selecting={selecting}
           selected={selected.has(statusKey(item))}
-          onPress={() => onPress(item)}
-          onLongPress={() => onLongPress(item)}
+          onPress={pressTile}
+          onLongPress={holdTile}
         />
       )}
     />
@@ -299,7 +322,7 @@ export default function StatusScreen() {
       <Animated.View entering={rise(0)} style={[styles.header, styles.headerFixed, { paddingTop: insets.top + space.lg }]}>
         {selecting ? (
           <View style={styles.selectBar}>
-            <IconButton icon="close" label="Stop selecting" onPress={() => setSelected(new Set())} color={colors.text} />
+            <IconButton icon="close" label="Stop selecting" onPress={() => setSelected(NONE)} color={colors.text} />
             <Text style={styles.selectCount}>{pickedCount} selected</Text>
             <Button label={allSelected ? 'Select none' : 'Select all'} variant="ghost" onPress={selectAll} />
           </View>
@@ -316,10 +339,7 @@ export default function StatusScreen() {
           value={kind}
           onChange={switchKind}
           position={page}
-          options={[
-            { value: 'image', label: `Photos (${photos.length})`, icon: 'image-outline' },
-            { value: 'video', label: `Videos (${videos.length})`, icon: 'videocam-outline' },
-          ]}
+          options={kindOptions}
         />
         {error ? <Text style={styles.error}>{error}</Text> : null}
       </Animated.View>
@@ -368,7 +388,7 @@ export default function StatusScreen() {
   );
 }
 
-function Tile({
+const Tile = memo(function Tile({
   item,
   size,
   saved,
@@ -382,16 +402,16 @@ function Tile({
   saved: boolean;
   selecting: boolean;
   selected: boolean;
-  onPress: () => void;
-  onLongPress: () => void;
+  onPress: (item: StatusItem) => void;
+  onLongPress: (item: StatusItem) => void;
 }) {
   const press = usePressScale();
   const thumb = useStatusThumbnail(item);
   return (
     <Animated.View style={press.style}>
       <Pressable
-        onPress={onPress}
-        onLongPress={onLongPress}
+        onPress={() => onPress(item)}
+        onLongPress={() => onLongPress(item)}
         delayLongPress={300}
         onPressIn={press.onPressIn}
         onPressOut={press.onPressOut}
@@ -428,7 +448,7 @@ function Tile({
       </Pressable>
     </Animated.View>
   );
-}
+});
 
 function Screen({ top, children }: { top: number; children: React.ReactNode }) {
   return (

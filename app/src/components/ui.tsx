@@ -152,7 +152,6 @@ export function Choices<T extends string>({
   const reduced = useReducedMotion();
   const [layouts, setLayouts] = useState<Partial<Record<T, { x: number; width: number }>>>({});
   const x = useSharedValue(0);
-  const width = useSharedValue(0);
   const placed = useSharedValue(0);
 
   useEffect(() => {
@@ -161,13 +160,11 @@ export function Choices<T extends string>({
     // The first placement jumps: nothing should glide in from the left on screen open.
     if (placed.get() === 0 || reduced) {
       x.set(l.x);
-      width.set(l.width);
       placed.set(1);
       return;
     }
     x.set(withTiming(l.x, { duration: 250, easing: EASE_IN_OUT }));
-    width.set(withTiming(l.width, { duration: 250, easing: EASE_IN_OUT }));
-  }, [value, layouts, reduced, x, width, placed]);
+  }, [value, layouts, reduced, x, placed]);
 
   // Every option's place, in order, once all have been laid out: for following `position`.
   const slots = useSharedValue<{ x: number; width: number }[]>([]);
@@ -185,16 +182,14 @@ export function Choices<T extends string>({
       const f = p - i;
       const a = s[i];
       const b = s[j];
-      if (a && b) {
-        return {
-          transform: [{ translateX: a.x + (b.x - a.x) * f }],
-          width: a.width + (b.width - a.width) * f,
-          opacity: 1,
-        };
-      }
+      if (a && b) return { transform: [{ translateX: a.x + (b.x - a.x) * f }], opacity: 1 };
     }
-    return { transform: [{ translateX: x.get() }], width: width.get(), opacity: placed.get() };
+    return { transform: [{ translateX: x.get() }], opacity: placed.get() };
   });
+  // Segments share the row equally, so the highlight's width never changes: it's set here, not
+  // animated. Only its position moves, which needs no layout pass (animating a width re-ran
+  // layout on every frame and cost a dropped frame per switch).
+  const pillWidth = layouts[value]?.width ?? 0;
 
   const choose = (next: T) => {
     if (next === value) return;
@@ -204,7 +199,7 @@ export function Choices<T extends string>({
 
   return (
     <View style={styles.segmented} accessibilityRole="radiogroup">
-      <Animated.View pointerEvents="none" style={[styles.pill, pill]} />
+      <Animated.View pointerEvents="none" style={[styles.pill, { width: pillWidth }, pill]} />
       {options.map((o) => {
         const selected = o.value === value;
         return (
@@ -295,8 +290,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
   },
-  // The moving highlight: absolutely placed with no children, so animating its width
-  // re-lays-out nothing else and keeps its rounded corners.
+  // The moving highlight: absolutely placed with no children, so it re-lays-out nothing else.
   pill: { position: 'absolute', top: 4, bottom: 4, left: 0, borderRadius: radius.sm, backgroundColor: colors.surfaceHigh },
   segmentLabel: { color: colors.muted, fontSize: 15, fontWeight: '600' },
   card: {
