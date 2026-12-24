@@ -1,10 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   AppState,
   BackHandler,
+  FlatList,
   Image,
   Pressable,
   RefreshControl,
@@ -14,12 +15,13 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import Animated, {
-  useAnimatedStyle,
+  useAnimatedReaction,
+  useAnimatedRef,
+  useAnimatedScrollHandler,
   useReducedMotion,
   useSharedValue,
-  withTiming,
-  type SharedValue,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SavedBurst } from '@/components/SavedBurst';
@@ -34,13 +36,15 @@ import {
   type StatusItem,
   type StatusKind,
 } from '@/lib/statuses';
-import { EASE_OUT, fadeIn, pop, rise } from '@/motion';
+import { fadeIn, pop, rise } from '@/motion';
 import { useStatuses } from '@/state/statuses';
 import { useStatusThumbnail } from '@/components/useStatusThumbnail';
 import { colors, radius, space } from '@/theme';
 
 const COLUMNS = 2;
 const GAP = space.sm;
+/** The pager's pages, in order: swipe left for videos. */
+const KINDS: StatusKind[] = ['image', 'video'];
 
 export default function StatusScreen() {
   const insets = useSafeAreaInsets();
@@ -93,16 +97,38 @@ export default function StatusScreen() {
     if (!result.ok && 'reason' in result) Alert.alert('Wrong folder', result.reason);
   };
 
-  // Switching Photos/Videos fades the new grid up into place. One value for every tile, and
-  // only the switch moves it, so tiles mounting as you scroll appear normally.
+  // Photos and Videos are two pages side by side: swipe between them, or tap the switch.
+  // `page` is the scroll position in pages (fractional mid-swipe); the switch's highlight
+  // follows it, and `kind` changes as soon as the swipe is more than halfway over.
   const reduced = useReducedMotion();
-  const gridIn = useSharedValue(1);
+  const pager = useAnimatedRef<Animated.ScrollView>();
+  const page = useSharedValue(0);
+  const onPagerScroll = useAnimatedScrollHandler((e) => {
+    if (width > 0) page.set(e.contentOffset.x / width);
+  });
+  const settleKind = useCallback((index: number) => {
+    const next = KINDS[index];
+    if (!next) return;
+    setKind((prev) => {
+      if (prev !== next) setSelected(new Set());
+      return next;
+    });
+  }, []);
+  useAnimatedReaction(
+    () => Math.round(page.get()),
+    (now, before) => {
+      if (before !== null && now !== before) scheduleOnRN(settleKind, now);
+    },
+  );
+  // Keep the same page in view if the screen is resized (rotation, split screen).
+  useEffect(() => {
+    pager.current?.scrollTo({ x: KINDS.indexOf(kind) * width, animated: false });
+    // Only on a new width: a change of kind scrolls on its own.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [width]);
   const switchKind = (next: StatusKind) => {
-    setKind(next);
-    setSelected(new Set());
-    if (reduced) return;
-    gridIn.set(0);
-    gridIn.set(withTiming(1, { duration: 260, easing: EASE_OUT }));
+    settleKind(KINDS.indexOf(next));
+    pager.current?.scrollTo({ x: KINDS.indexOf(next) * width, animated: !reduced });
   };
 
   const toggle = (item: StatusItem) => {
@@ -215,86 +241,98 @@ export default function StatusScreen() {
   const pickedCount = shown.filter((i) => selected.has(statusKey(i))).length;
   const unsavedPicked = shown.filter((i) => selected.has(statusKey(i)) && !isSaved(i)).length;
 
+  const grid = (k: StatusKind) => (
+    <FlatList
+      key={k}
+      style={{ width }}
+      data={k === 'image' ? photos : videos}
+      numColumns={COLUMNS}
+      keyExtractor={statusKey}
+      columnWrapperStyle={styles.row}
+      extraData={selected}
+      contentContainerStyle={[styles.content, styles.grid, selecting && styles.contentSelecting]}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => refresh({ visible: true })}
+          tintColor={colors.accent} colors={[colors.accent]} />
+      }
+      ListEmptyComponent={
+        !listed || refreshing ? undefined : (
+          <Empty
+            icon={k === 'image' ? 'image-outline' : 'videocam-outline'}
+            title={k === 'image' ? 'No photo statuses' : 'No video statuses'}
+            body="Open some statuses in WhatsApp, then come back here. Only the ones you've viewed appear."
+          />
+        )
+      }
+      ListFooterComponent={
+        otherApp && !selecting ? (
+          <Button
+            label={`Also show ${STATUS_APPS[otherApp].label}`}
+            variant="ghost"
+            onPress={() => allow(otherApp)}
+            style={styles.footer}
+          />
+        ) : undefined
+      }
+      renderItem={({ item }) => (
+        <Tile
+          item={item}
+          size={tile}
+          saved={isSaved(item)}
+          selecting={selecting}
+          selected={selected.has(statusKey(item))}
+          onPress={() => onPress(item)}
+          onLongPress={() => onLongPress(item)}
+        />
+      )}
+    />
+  );
+
   return (
     <View style={styles.flex}>
-      <Animated.FlatList
-        data={shown}
-        key={COLUMNS}
-        numColumns={COLUMNS}
-        keyExtractor={statusKey}
-        columnWrapperStyle={styles.row}
-        extraData={selected}
-        contentContainerStyle={[
-          styles.content,
-          { paddingTop: insets.top + space.lg },
-          selecting && styles.contentSelecting,
-        ]}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => refresh({ visible: true })}
-            tintColor={colors.accent} colors={[colors.accent]} />
-        }
-        ListHeaderComponent={
-          <Animated.View entering={rise(0)} style={styles.header}>
-            {selecting ? (
-              <View style={styles.selectBar}>
-                <IconButton icon="close" label="Stop selecting" onPress={() => setSelected(new Set())} color={colors.text} />
-                <Text style={styles.selectCount}>{pickedCount} selected</Text>
-                <Button label={allSelected ? 'Select none' : 'Select all'} variant="ghost" onPress={selectAll} />
-              </View>
-            ) : (
-              <>
-                <Text style={styles.title}>Status</Text>
-                <Text style={styles.body}>
-                  Statuses you&apos;ve viewed in {apps.map((a) => STATUS_APPS[a].label).join(' and ')}, for 24 hours.
-                  Tap to view, hold to select several.
-                </Text>
-              </>
-            )}
-            <Choices
-              value={kind}
-              onChange={switchKind}
-              options={[
-                { value: 'image', label: `Photos (${photos.length})`, icon: 'image-outline' },
-                { value: 'video', label: `Videos (${videos.length})`, icon: 'videocam-outline' },
-              ]}
-            />
-            {error ? <Text style={styles.error}>{error}</Text> : null}
-          </Animated.View>
-        }
-        ListEmptyComponent={
-          !listed || refreshing ? undefined : (
-            <Empty
-              icon={kind === 'image' ? 'image-outline' : 'videocam-outline'}
-              title={kind === 'image' ? 'No photo statuses' : 'No video statuses'}
-              body="Open some statuses in WhatsApp, then come back here. Only the ones you've viewed appear."
-            />
-          )
-        }
-        ListFooterComponent={
-          otherApp && !selecting ? (
-            <Button
-              label={`Also show ${STATUS_APPS[otherApp].label}`}
-              variant="ghost"
-              onPress={() => allow(otherApp)}
-              style={styles.footer}
-            />
-          ) : undefined
-        }
-        renderItem={({ item }) => (
-          <Tile
-            item={item}
-            size={tile}
-            saved={isSaved(item)}
-            selecting={selecting}
-            selected={selected.has(statusKey(item))}
-            onPress={() => onPress(item)}
-            onLongPress={() => onLongPress(item)}
-            gridIn={gridIn}
-          />
+      <Animated.View entering={rise(0)} style={[styles.header, styles.headerFixed, { paddingTop: insets.top + space.lg }]}>
+        {selecting ? (
+          <View style={styles.selectBar}>
+            <IconButton icon="close" label="Stop selecting" onPress={() => setSelected(new Set())} color={colors.text} />
+            <Text style={styles.selectCount}>{pickedCount} selected</Text>
+            <Button label={allSelected ? 'Select none' : 'Select all'} variant="ghost" onPress={selectAll} />
+          </View>
+        ) : (
+          <>
+            <Text style={styles.title}>Status</Text>
+            <Text style={styles.body}>
+              Statuses you&apos;ve viewed in {apps.map((a) => STATUS_APPS[a].label).join(' and ')}, for 24 hours.
+              Tap to view, hold to select several, swipe for {kind === 'image' ? 'videos' : 'photos'}.
+            </Text>
+          </>
         )}
-      />
+        <Choices
+          value={kind}
+          onChange={switchKind}
+          position={page}
+          options={[
+            { value: 'image', label: `Photos (${photos.length})`, icon: 'image-outline' },
+            { value: 'video', label: `Videos (${videos.length})`, icon: 'videocam-outline' },
+          ]}
+        />
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+      </Animated.View>
+
+      <Animated.ScrollView
+        ref={pager}
+        horizontal
+        pagingEnabled
+        // A selection belongs to one page: the pager holds still while you choose.
+        scrollEnabled={!selecting}
+        showsHorizontalScrollIndicator={false}
+        onScroll={onPagerScroll}
+        scrollEventThrottle={16}
+        style={styles.flex}
+      >
+        {KINDS.map(grid)}
+      </Animated.ScrollView>
 
       {selecting ? (
         <Animated.View entering={pop} style={styles.saveBar}>
@@ -334,9 +372,7 @@ function Tile({
   selected,
   onPress,
   onLongPress,
-  gridIn,
 }: {
-  gridIn: SharedValue<number>;
   item: StatusItem;
   size: number;
   saved: boolean;
@@ -347,53 +383,45 @@ function Tile({
 }) {
   const press = usePressScale();
   const thumb = useStatusThumbnail(item);
-  const appear = useAnimatedStyle(() => ({
-    opacity: gridIn.get(),
-    transform: [{ translateY: (1 - gridIn.get()) * 12 }],
-  }));
-
   return (
-    // Two views: transforms in one style array replace each other rather than combine.
-    <Animated.View style={appear}>
-      <Animated.View style={press.style}>
-        <Pressable
-          onPress={onPress}
-          onLongPress={onLongPress}
-          delayLongPress={300}
-          onPressIn={press.onPressIn}
-          onPressOut={press.onPressOut}
-          accessibilityRole={selecting ? 'checkbox' : 'button'}
-          accessibilityState={selecting ? { checked: selected } : undefined}
-          accessibilityLabel={`${item.kind === 'video' ? 'Video' : 'Photo'} status${saved ? ', saved' : ''}`}
-          accessibilityHint={selecting ? undefined : 'Hold to select several'}
-          style={[styles.tile, { width: size, height: (size * 4) / 3 }, selected && styles.tileSelected]}
-        >
-          {thumb ? (
-            <Image source={{ uri: thumb }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors />
-          ) : (
-            <Ionicons name={item.kind === 'video' ? 'videocam-outline' : 'image-outline'} size={26} color={colors.muted} />
-          )}
-          {selected ? <View style={styles.selectedTint} /> : null}
-          {item.kind === 'video' ? (
-            <View style={styles.playBadge}>
-              <Ionicons name="play" size={14} color={colors.text} />
-            </View>
-          ) : null}
-          <View pointerEvents="none" style={styles.savedSpot}>
-            <SavedBurst active={saved} size={44} />
-            {saved ? (
-              <Animated.View entering={pop} style={styles.savedBadge}>
-                <Ionicons name="checkmark" size={14} color={colors.onAccent} />
-              </Animated.View>
-            ) : null}
+    <Animated.View style={press.style}>
+      <Pressable
+        onPress={onPress}
+        onLongPress={onLongPress}
+        delayLongPress={300}
+        onPressIn={press.onPressIn}
+        onPressOut={press.onPressOut}
+        accessibilityRole={selecting ? 'checkbox' : 'button'}
+        accessibilityState={selecting ? { checked: selected } : undefined}
+        accessibilityLabel={`${item.kind === 'video' ? 'Video' : 'Photo'} status${saved ? ', saved' : ''}`}
+        accessibilityHint={selecting ? undefined : 'Hold to select several'}
+        style={[styles.tile, { width: size, height: (size * 4) / 3 }, selected && styles.tileSelected]}
+      >
+        {thumb ? (
+          <Image source={{ uri: thumb }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors />
+        ) : (
+          <Ionicons name={item.kind === 'video' ? 'videocam-outline' : 'image-outline'} size={26} color={colors.muted} />
+        )}
+        {selected ? <View style={styles.selectedTint} /> : null}
+        {item.kind === 'video' ? (
+          <View style={styles.playBadge}>
+            <Ionicons name="play" size={14} color={colors.text} />
           </View>
-          {selecting ? (
-            <View style={[styles.selectCircle, selected && styles.selectCircleOn]}>
-              {selected ? <Ionicons name="checkmark" size={16} color={colors.onAccent} /> : null}
-            </View>
+        ) : null}
+        <View pointerEvents="none" style={styles.savedSpot}>
+          <SavedBurst active={saved} size={44} />
+          {saved ? (
+            <Animated.View entering={pop} style={styles.savedBadge}>
+              <Ionicons name="checkmark" size={14} color={colors.onAccent} />
+            </Animated.View>
           ) : null}
-        </Pressable>
-      </Animated.View>
+        </View>
+        {selecting ? (
+          <View style={[styles.selectCircle, selected && styles.selectCircleOn]}>
+            {selected ? <Ionicons name="checkmark" size={16} color={colors.onAccent} /> : null}
+          </View>
+        ) : null}
+      </Pressable>
     </Animated.View>
   );
 }
@@ -424,6 +452,8 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: space.lg, paddingBottom: space.xxl, flexGrow: 1 },
   contentSelecting: { paddingBottom: 96 },
   header: { gap: space.md, marginBottom: space.lg },
+  headerFixed: { paddingHorizontal: space.lg, marginBottom: 0, paddingBottom: space.md },
+  grid: { paddingTop: space.sm },
   title: { color: colors.text, fontSize: 30, fontWeight: '800' },
   body: { color: colors.muted, fontSize: 14, lineHeight: 20 },
   strong: { color: colors.text, fontWeight: '700' },

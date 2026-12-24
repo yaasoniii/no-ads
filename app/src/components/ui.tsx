@@ -2,7 +2,13 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
 
 import type { Mode } from '@/lib/engine';
 import type { Platform } from '@/lib/urls';
@@ -134,10 +140,14 @@ export function Choices<T extends string>({
   value,
   onChange,
   options,
+  position,
 }: {
   value: T;
   onChange: (value: T) => void;
   options: { value: T; label: string; icon?: IconName }[];
+  /** Optional: the index of the option in view, fractional mid-swipe (a pager's scroll). The
+   *  highlight then follows it exactly instead of animating on its own. */
+  position?: SharedValue<number>;
 }) {
   const reduced = useReducedMotion();
   const [layouts, setLayouts] = useState<Partial<Record<T, { x: number; width: number }>>>({});
@@ -159,11 +169,32 @@ export function Choices<T extends string>({
     width.set(withTiming(l.width, { duration: 250, easing: EASE_IN_OUT }));
   }, [value, layouts, reduced, x, width, placed]);
 
-  const pill = useAnimatedStyle(() => ({
-    transform: [{ translateX: x.get() }],
-    width: width.get(),
-    opacity: placed.get(),
-  }));
+  // Every option's place, in order, once all have been laid out: for following `position`.
+  const slots = useSharedValue<{ x: number; width: number }[]>([]);
+  useEffect(() => {
+    const all = options.map((o) => layouts[o.value]);
+    slots.set(all.every(Boolean) ? (all as { x: number; width: number }[]) : []);
+  }, [options, layouts, slots]);
+
+  const pill = useAnimatedStyle(() => {
+    const s = slots.get();
+    if (position && s.length > 0) {
+      const p = Math.min(Math.max(position.get(), 0), s.length - 1);
+      const i = Math.floor(p);
+      const j = Math.min(i + 1, s.length - 1);
+      const f = p - i;
+      const a = s[i];
+      const b = s[j];
+      if (a && b) {
+        return {
+          transform: [{ translateX: a.x + (b.x - a.x) * f }],
+          width: a.width + (b.width - a.width) * f,
+          opacity: 1,
+        };
+      }
+    }
+    return { transform: [{ translateX: x.get() }], width: width.get(), opacity: placed.get() };
+  });
 
   const choose = (next: T) => {
     if (next === value) return;
