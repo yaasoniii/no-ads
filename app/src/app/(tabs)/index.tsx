@@ -13,7 +13,7 @@ import { PLATFORM_LABEL, findLink, platformOf } from '@/lib/urls';
 import { useDownloads } from '@/state/downloads';
 import { useEngine } from '@/state/engine';
 import { EASE_OUT, cardExit, fadeIn, fadeOut, pop, rise, useRiseIn } from '@/motion';
-import { colors, radius, space } from '@/theme';
+import { centered, colors, radius, space } from '@/theme';
 
 export default function DownloadScreen() {
   const insets = useSafeAreaInsets();
@@ -194,7 +194,7 @@ function ShareTip() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  content: { paddingHorizontal: space.lg, paddingBottom: space.xxl, gap: space.lg },
+  content: { paddingHorizontal: space.lg, ...centered, paddingBottom: space.xxl, gap: space.lg },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   logo: {
     width: 32,

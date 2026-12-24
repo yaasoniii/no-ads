@@ -13,7 +13,7 @@ import { useDownloads } from '@/state/downloads';
 import { useHistory } from '@/state/history';
 import type { HistoryItem } from '@/state/storage';
 import { fadeIn, reflow, rise } from '@/motion';
-import { colors, radius, space } from '@/theme';
+import { centered, colors, radius, space } from '@/theme';
 
 export default function HistoryScreen() {
   const insets = useSafeAreaInsets();
@@ -116,7 +116,7 @@ function HistoryRow({
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: space.lg, paddingBottom: space.xxl, flexGrow: 1 },
+  content: { paddingHorizontal: space.lg, ...centered, paddingBottom: space.xxl, flexGrow: 1 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.lg },
   title: { color: colors.text, fontSize: 30, fontWeight: '800' },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md },

@@ -39,10 +39,11 @@ import {
 import { fadeIn, pop, rise } from '@/motion';
 import { useStatuses } from '@/state/statuses';
 import { useStatusThumbnail } from '@/components/useStatusThumbnail';
-import { colors, radius, space } from '@/theme';
+import { MAX_CONTENT, centered, colors, radius, space } from '@/theme';
 
-const COLUMNS = 2;
 const GAP = space.sm;
+/** Tiles stay about this wide or wider: two columns on a phone, more on DeX or a tablet. */
+const MIN_TILE = 150;
 /** The pager's pages, in order: swipe left for videos. */
 const KINDS: StatusKind[] = ['image', 'video'];
 
@@ -200,7 +201,9 @@ export default function StatusScreen() {
     }
   };
 
-  const tile = (width - space.lg * 2 - GAP * (COLUMNS - 1)) / COLUMNS;
+  const inner = Math.min(width, MAX_CONTENT) - space.lg * 2;
+  const columns = Math.max(2, Math.min(6, Math.floor((inner + GAP) / (MIN_TILE + GAP))));
+  const tile = (inner - GAP * (columns - 1)) / columns;
 
   if (!statusesAvailable) {
     return (
@@ -243,10 +246,11 @@ export default function StatusScreen() {
 
   const grid = (k: StatusKind) => (
     <FlatList
-      key={k}
+      // A FlatList can't change its column count in place: a new key remounts it.
+      key={`${k}-${columns}`}
       style={{ width }}
       data={k === 'image' ? photos : videos}
-      numColumns={COLUMNS}
+      numColumns={columns}
       keyExtractor={statusKey}
       columnWrapperStyle={styles.row}
       extraData={selected}
@@ -449,10 +453,10 @@ function Empty({ icon, title, body }: { icon: React.ComponentProps<typeof Ionico
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  content: { paddingHorizontal: space.lg, paddingBottom: space.xxl, flexGrow: 1 },
+  content: { paddingHorizontal: space.lg, ...centered, paddingBottom: space.xxl, flexGrow: 1 },
   contentSelecting: { paddingBottom: 96 },
   header: { gap: space.md, marginBottom: space.lg },
-  headerFixed: { paddingHorizontal: space.lg, marginBottom: 0, paddingBottom: space.md },
+  headerFixed: { paddingHorizontal: space.lg, ...centered, marginBottom: 0, paddingBottom: space.md },
   grid: { paddingTop: space.sm },
   title: { color: colors.text, fontSize: 30, fontWeight: '800' },
   body: { color: colors.muted, fontSize: 14, lineHeight: 20 },

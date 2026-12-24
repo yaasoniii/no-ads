@@ -10,7 +10,7 @@ import { Button, Card, Choices, SectionLabel } from '@/components/ui';
 import type { Quality } from '@/lib/engine';
 import { useEngine } from '@/state/engine';
 import { useSettings } from '@/state/settings';
-import { colors, space } from '@/theme';
+import { centered, colors, space } from '@/theme';
 
 type Result = { ok: boolean; text: string } | null;
 
@@ -177,7 +177,7 @@ function ResultLine({ result }: { result: NonNullable<Result> }) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  content: { paddingHorizontal: space.lg, paddingBottom: space.xxl, gap: space.xl },
+  content: { paddingHorizontal: space.lg, ...centered, paddingBottom: space.xxl, gap: space.xl },
   title: { color: colors.text, fontSize: 30, fontWeight: '800' },
   group: { gap: space.sm },
   fieldLabel: { color: colors.text, fontSize: 14, fontWeight: '600' },
