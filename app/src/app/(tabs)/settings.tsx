@@ -160,7 +160,7 @@ function SettingsForm() {
             No Ads downloads videos right on your phone with yt-dlp and ffmpeg, then saves them to your gallery. No server,
             and nothing is sent to anyone else.
           </Text>
-          <Text style={styles.version}>Version {Constants.expoConfig?.version ?? '1.0.1'}</Text>
+          <Text style={styles.version}>Version {Constants.expoConfig?.version ?? '1.1.0'}</Text>
           <Text style={styles.version}>{engineLine}</Text>
         </Card>
       </Rise>
