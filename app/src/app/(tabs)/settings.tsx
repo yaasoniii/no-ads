@@ -6,6 +6,7 @@ import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Rise } from '@/components/Rise';
 import { Button, Card, Choices, SectionLabel } from '@/components/ui';
 import type { Quality } from '@/lib/engine';
 import { useEngine } from '@/state/engine';
@@ -89,9 +90,11 @@ function SettingsForm() {
 
   return (
     <ScrollView contentContainerStyle={[styles.content, { paddingTop: insets.top + space.lg }]}>
-      <Text style={styles.title}>Settings</Text>
+      <Rise index={0}>
+        <Text style={styles.title}>Settings</Text>
+      </Rise>
 
-      <View>
+      <Rise index={1}>
         <SectionLabel>Downloads</SectionLabel>
         <Card style={styles.group}>
           <Text style={styles.fieldLabel}>Video quality</Text>
@@ -101,9 +104,9 @@ function SettingsForm() {
             the smallest size it has.
           </Text>
         </Card>
-      </View>
+      </Rise>
 
-      <View>
+      <Rise index={2}>
         <SectionLabel>Logged-in posts</SectionLabel>
         <Card style={styles.group}>
           <Text style={styles.help}>
@@ -129,9 +132,9 @@ function SettingsForm() {
           ) : null}
           {cookiesResult ? <ResultLine result={cookiesResult} /> : null}
         </Card>
-      </View>
+      </Rise>
 
-      <View>
+      <Rise index={3}>
         <SectionLabel>Sharing</SectionLabel>
         <Card style={styles.switchRow}>
           <View style={styles.flex}>
@@ -148,9 +151,9 @@ function SettingsForm() {
             accessibilityLabel="Download shared links automatically"
           />
         </Card>
-      </View>
+      </Rise>
 
-      <View>
+      <Rise index={4}>
         <SectionLabel>About</SectionLabel>
         <Card style={styles.group}>
           <Text style={styles.about}>
@@ -160,7 +163,7 @@ function SettingsForm() {
           <Text style={styles.version}>Version {Constants.expoConfig?.version ?? '1.0.1'}</Text>
           <Text style={styles.version}>{engineLine}</Text>
         </Card>
-      </View>
+      </Rise>
     </ScrollView>
   );
 }

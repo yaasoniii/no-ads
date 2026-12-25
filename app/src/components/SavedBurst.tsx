@@ -47,6 +47,24 @@ export function SavedBurst({ active, size = 64 }: { active: boolean; size?: numb
 }
 
 /**
+ * The check badge that marks something saved. It pops in when the save happens, and is simply
+ * there for something that was already saved when it appeared: in a scrolling grid, tiles
+ * appear all the time, and a badge that popped on every one would announce nothing.
+ */
+export function SavedBadge({ saved, style, children }: { saved: boolean; style?: object; children: React.ReactNode }) {
+  const reduced = useReducedMotion();
+  const t = useSharedValue(saved ? 1 : 0);
+  useEffect(() => {
+    t.set(withTiming(saved ? 1 : 0, { duration: reduced ? 0 : 200, easing: EASE_OUT }));
+  }, [saved, reduced, t]);
+  const animated = useAnimatedStyle(() => ({
+    opacity: t.get(),
+    transform: [{ scale: 0.85 + 0.15 * t.get() }],
+  }));
+  return <Animated.View style={[style, animated]}>{children}</Animated.View>;
+}
+
+/**
  * A quick swell-and-settle for the thing that was saved (a button, a card), in step with
  * SavedBurst: up 4% fast, then a critically damped spring home. Same rule: only when `active`
  * turns true after mount.

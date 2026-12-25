@@ -1,18 +1,20 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
-import * as Haptics from 'expo-haptics';
 import React, { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DownloadCard } from '@/components/DownloadCard';
-import { Button, Card, IconButton, PlatformIcon, Segmented } from '@/components/ui';
+import { PasteOrSource } from '@/components/PasteOrSource';
+import { Rise } from '@/components/Rise';
+import { Button, Card, IconButton, Segmented } from '@/components/ui';
+import { buzz, tap } from '@/lib/haptics';
 import { openSaved } from '@/lib/openSaved';
-import { PLATFORM_LABEL, findLink, platformOf } from '@/lib/urls';
+import { findLink, platformOf } from '@/lib/urls';
 import { useDownloads } from '@/state/downloads';
 import { useEngine } from '@/state/engine';
-import { EASE_OUT, cardExit, fadeIn, fadeOut, pop, rise, useRiseIn } from '@/motion';
+import { EASE_OUT, cardExit, fadeIn, fadeOut, useFocusRise } from '@/motion';
 import { centered, colors, radius, space } from '@/theme';
 
 export default function DownloadScreen() {
@@ -44,27 +46,36 @@ export default function DownloadScreen() {
     try {
       const text = await Clipboard.getStringAsync();
       if (!text.trim()) {
+        buzz('warning');
         setMessage('Your clipboard is empty. Copy a link first.');
         return;
       }
       setDraftUrl(text.trim());
-      setMessage(findLink(text) ? null : "The clipboard doesn't contain a link.");
+      // A link: the Paste button turns into its source, and that buzzes. Not a link: say so.
+      if (findLink(text)) setMessage(null);
+      else {
+        buzz('warning');
+        setMessage("The clipboard doesn't contain a link.");
+      }
     } catch {
+      buzz('warning');
       setMessage("Couldn't read the clipboard. Paste into the box instead.");
     }
   };
 
   const submit = () => {
     if (!link) {
+      buzz('warning');
       setMessage(draftUrl.trim() ? "That doesn't look like a link." : 'Paste a link first.');
       return;
     }
     const result = start(link, mode);
     if (result.ok) {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+      tap('light');
       setDraftUrl('');
       setMessage(null);
     } else {
+      buzz('warning');
       setMessage(result.reason);
     }
   };
@@ -76,13 +87,15 @@ export default function DownloadScreen() {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       >
-        <Animated.View entering={rise(0)} style={styles.brandRow}>
+        <Rise index={0} style={styles.brandRow}>
           <View style={styles.logo}>
             <Ionicons name="arrow-down" size={20} color={colors.onAccent} />
           </View>
           <Text style={styles.brand}>No Ads</Text>
-        </Animated.View>
-        <Animated.Text entering={rise(1)} style={styles.headline}>Paste a link.{'\n'}Keep the video.</Animated.Text>
+        </Rise>
+        <Rise index={1}>
+          <Text style={styles.headline}>Paste a link.{'\n'}Keep the video.</Text>
+        </Rise>
 
         {blocked ? (
           <Card style={styles.notice}>
@@ -102,7 +115,7 @@ export default function DownloadScreen() {
           <Text style={styles.starting}>Getting the downloader ready… (the first launch takes a few seconds)</Text>
         ) : null}
 
-        <Animated.View entering={rise(2)}>
+        <Rise index={2}>
           <Card style={styles.composer}>
             <Animated.View style={[styles.inputRow, inputStyle]}>
               <TextInput
@@ -126,16 +139,7 @@ export default function DownloadScreen() {
             </Animated.View>
 
             <View style={styles.hintRow}>
-              {platform ? (
-                <Animated.View key="chip" entering={pop} style={styles.chip}>
-                  <PlatformIcon platform={platform} size={16} color={colors.accent} />
-                  <Text style={styles.chipText}>{platform === 'other' ? 'Link found' : `${PLATFORM_LABEL[platform]} link`}</Text>
-                </Animated.View>
-              ) : (
-                <Animated.View key="paste" entering={fadeIn}>
-                  <Button label="Paste" icon="clipboard-outline" variant="secondary" onPress={paste} style={styles.pasteButton} />
-                </Animated.View>
-              )}
+              <PasteOrSource platform={platform} onPaste={paste} />
             </View>
 
             <Segmented value={mode} onChange={setMode} />
@@ -146,7 +150,7 @@ export default function DownloadScreen() {
               </Animated.Text>
             ) : null}
           </Card>
-        </Animated.View>
+        </Rise>
 
         {active.length > 0 ? (
           <View style={styles.list}>
@@ -176,7 +180,7 @@ export default function DownloadScreen() {
  *  the composer above changes height (Paste button vs link chip, an error line), and a layout
  *  animation could leave the tip stranded on top of the Download button. */
 function ShareTip() {
-  const style = useRiseIn(3);
+  const style = useFocusRise(3);
   return (
     <Animated.View exiting={cardExit} style={style}>
       <Card style={styles.tip}>
@@ -220,17 +224,6 @@ const styles = StyleSheet.create({
   },
   input: { flex: 1, color: colors.text, fontSize: 16, paddingVertical: space.md },
   hintRow: { flexDirection: 'row' },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(52, 211, 153, 0.12)',
-    borderRadius: radius.pill,
-    paddingHorizontal: space.md,
-    paddingVertical: 6,
-  },
-  chipText: { color: colors.accent, fontSize: 13, fontWeight: '700' },
-  pasteButton: { minHeight: 40, paddingHorizontal: space.md },
   error: { color: colors.danger, fontSize: 14 },
   list: { gap: space.md },
   notice: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderColor: colors.warn },

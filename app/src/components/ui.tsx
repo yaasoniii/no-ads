@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
@@ -12,6 +11,7 @@ import Animated, {
 
 import type { Mode } from '@/lib/engine';
 import type { Platform } from '@/lib/urls';
+import { tick } from '@/lib/haptics';
 import { EASE_IN_OUT, EASE_OUT } from '@/motion';
 import { colors, radius, space } from '@/theme';
 
@@ -193,7 +193,7 @@ export function Choices<T extends string>({
 
   const choose = (next: T) => {
     if (next === value) return;
-    Haptics.selectionAsync().catch(() => undefined);
+    tick();
     onChange(next);
   };
 

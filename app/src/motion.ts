@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect } from 'react';
 import {
   Easing,
   FadeIn,
@@ -37,17 +38,8 @@ export const pop = new Keyframe({
 export const fadeIn = FadeIn.duration(220);
 export const fadeOut = FadeOut.duration(150);
 
-/** First-open entrance for a screen's blocks, staggered by `index`. */
-export const rise = (index: number) =>
-  new Keyframe({
-    0: { opacity: 0, transform: [{ translateY: 10 }] },
-    100: { opacity: 1, transform: [{ translateY: 0 }], easing: EASE_OUT },
-  })
-    .duration(300)
-    .delay(index * 60);
-
 /*
- * Style-driven versions of `pop` and `rise`, for views whose surroundings can change size while
+ * Style-driven version of `pop`, for views whose surroundings can change size while
  * they appear (a title that wraps, a line of text above). An `entering` layout animation can
  * leave the view stranded where it was when the animation began; these only touch opacity and
  * transform, so the view always follows the layout. Run once, when the calling component mounts.
@@ -64,12 +56,26 @@ export function usePopIn() {
   }));
 }
 
-export function useRiseIn(index: number) {
+/**
+ * A screen's entrance: its blocks rise 10px and fade in, staggered by `index` (60ms apart).
+ * Plays every time the screen comes into focus, so switching to a tab always greets you the
+ * same way, not only the first time. Resets while the screen is out of view, so it never shows
+ * a finished frame before replaying. Style-driven (opacity and transform only), so it can't
+ * strand a view whose surroundings change size while it plays.
+ */
+export function useFocusRise(index: number) {
   const reduced = useReducedMotion();
   const t = useSharedValue(reduced ? 1 : 0);
-  useEffect(() => {
-    t.set(withDelay(index * 60, withTiming(1, { duration: 300, easing: EASE_OUT })));
-  }, [t, index]);
+  useFocusEffect(
+    useCallback(() => {
+      if (reduced) {
+        t.set(1);
+        return;
+      }
+      t.set(withDelay(index * 60, withTiming(1, { duration: 300, easing: EASE_OUT })));
+      return () => t.set(0);
+    }, [index, reduced, t]),
+  );
   return useAnimatedStyle(() => ({
     opacity: t.get(),
     transform: [{ translateY: 10 * (1 - t.get()) }],

@@ -24,9 +24,9 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { SavedBurst } from '@/components/SavedBurst';
+import { SavedBadge, SavedBurst } from '@/components/SavedBurst';
 import { Button, Card, Choices, IconButton, usePressScale } from '@/components/ui';
-import { buzz } from '@/lib/haptics';
+import { buzz, tap, tick } from '@/lib/haptics';
 import {
   STATUS_APPS,
   shareStatuses,
@@ -36,7 +36,8 @@ import {
   type StatusItem,
   type StatusKind,
 } from '@/lib/statuses';
-import { fadeIn, pop, rise } from '@/motion';
+import { Rise } from '@/components/Rise';
+import { fadeIn, pop } from '@/motion';
 import { useStatuses } from '@/state/statuses';
 import { useStatusThumbnail } from '@/components/useStatusThumbnail';
 import { MAX_CONTENT, centered, colors, radius, space } from '@/theme';
@@ -119,8 +120,14 @@ export default function StatusScreen() {
   const reduced = useReducedMotion();
   const pager = useAnimatedRef<Animated.ScrollView>();
   const page = useSharedValue(0);
-  const onPagerScroll = useAnimatedScrollHandler((e) => {
-    if (width > 0) page.set(e.contentOffset.x / width);
+  // Whether the finger moved the pager (as opposed to a tap on the switch, which ticks itself).
+  const swiping = useSharedValue(false);
+  const onPagerScroll = useAnimatedScrollHandler({
+    onBeginDrag: () => swiping.set(true),
+    onScroll: (e) => {
+      if (width > 0) page.set(e.contentOffset.x / width);
+    },
+    onMomentumEnd: () => swiping.set(false),
   });
   const settleKind = useCallback((index: number) => {
     const next = KINDS[index];
@@ -131,7 +138,10 @@ export default function StatusScreen() {
   useAnimatedReaction(
     () => Math.round(page.get()),
     (now, before) => {
-      if (before !== null && now !== before) scheduleOnRN(settleKind, now);
+      if (before === null || now === before) return;
+      scheduleOnRN(settleKind, now);
+      // A swipe ticks as the page flips over, halfway: the same moment the switch changes.
+      if (swiping.get()) scheduleOnRN(tick);
     },
   );
   // Keep the same page in view if the screen is resized (rotation, split screen).
@@ -156,6 +166,7 @@ export default function StatusScreen() {
 
   const onPress = (item: StatusItem) => {
     if (selecting) {
+      tick();
       toggle(item);
       return;
     }
@@ -163,7 +174,9 @@ export default function StatusScreen() {
   };
 
   const onLongPress = (item: StatusItem) => {
-    if (!selecting) buzz('success');
+    // Holding a tile starts selecting: a firm tap. Holding while already selecting just ticks one.
+    if (selecting) tick();
+    else tap('medium');
     toggle(item);
   };
 
@@ -240,7 +253,7 @@ export default function StatusScreen() {
   if (!connected) {
     return (
       <Screen top={insets.top}>
-        <Animated.View entering={rise(1)}>
+        <Rise index={1}>
           <Card style={styles.connect}>
             <Ionicons name="logo-whatsapp" size={40} color={colors.accent} />
             <Text style={styles.connectTitle}>Save WhatsApp statuses</Text>
@@ -254,7 +267,7 @@ export default function StatusScreen() {
             <Button label="Allow access" icon="folder-open-outline" onPress={() => allow('whatsapp')} style={styles.stretch} />
             <Button label="Use WhatsApp Business" variant="ghost" onPress={() => allow('business')} style={styles.stretch} />
           </Card>
-        </Animated.View>
+        </Rise>
       </Screen>
     );
   }
@@ -319,7 +332,7 @@ export default function StatusScreen() {
 
   return (
     <View style={styles.flex}>
-      <Animated.View entering={rise(0)} style={[styles.header, styles.headerFixed, { paddingTop: insets.top + space.lg }]}>
+      <Rise index={0} style={[styles.header, styles.headerFixed, { paddingTop: insets.top + space.lg }]}>
         {selecting ? (
           <View style={styles.selectBar}>
             <IconButton icon="close" label="Stop selecting" onPress={() => setSelected(NONE)} color={colors.text} />
@@ -342,7 +355,7 @@ export default function StatusScreen() {
           options={kindOptions}
         />
         {error ? <Text style={styles.error}>{error}</Text> : null}
-      </Animated.View>
+      </Rise>
 
       <Animated.ScrollView
         ref={pager}
@@ -434,11 +447,9 @@ const Tile = memo(function Tile({
         ) : null}
         <View pointerEvents="none" style={styles.savedSpot}>
           <SavedBurst active={saved} size={44} />
-          {saved ? (
-            <Animated.View entering={pop} style={styles.savedBadge}>
-              <Ionicons name="checkmark" size={14} color={colors.onAccent} />
-            </Animated.View>
-          ) : null}
+          <SavedBadge saved={saved} style={styles.savedBadge}>
+            <Ionicons name="checkmark" size={14} color={colors.onAccent} />
+          </SavedBadge>
         </View>
         {selecting ? (
           <View style={[styles.selectCircle, selected && styles.selectCircleOn]}>
@@ -453,9 +464,9 @@ const Tile = memo(function Tile({
 function Screen({ top, children }: { top: number; children: React.ReactNode }) {
   return (
     <View style={[styles.content, styles.flex, { paddingTop: top + space.lg }]}>
-      <Animated.View entering={rise(0)} style={styles.header}>
+      <Rise index={0} style={styles.header}>
         <Text style={styles.title}>Status</Text>
-      </Animated.View>
+      </Rise>
       {children}
     </View>
   );

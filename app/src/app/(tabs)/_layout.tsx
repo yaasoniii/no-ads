@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import React from 'react';
-import { Easing, type ColorValue } from 'react-native';
+import { type ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors } from '@/theme';
@@ -43,10 +43,9 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        // A quick crossfade between tabs: they're peers, so nothing slides (that would suggest
-        // depth), but the swap isn't a hard cut either. Short, since it happens all the time.
-        animation: 'fade',
-        transitionSpec: { animation: 'timing', config: { duration: 180, easing: Easing.bezier(0.23, 1, 0.32, 1) } },
+        // No transition between tabs: they're peers you flip between dozens of times a session,
+        // and any animation there is only time spent waiting.
+        animation: 'none',
         sceneStyle: { backgroundColor: colors.bg },
         tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.muted,

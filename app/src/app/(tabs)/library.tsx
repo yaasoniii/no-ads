@@ -12,8 +12,15 @@ import { PLATFORM_LABEL, displayUrl } from '@/lib/urls';
 import { useDownloads } from '@/state/downloads';
 import { useHistory } from '@/state/history';
 import type { HistoryItem } from '@/state/storage';
-import { fadeIn, reflow, rise } from '@/motion';
+import { Rise } from '@/components/Rise';
+import { reflow } from '@/motion';
 import { centered, colors, radius, space } from '@/theme';
+
+/** Rows that take part in the entrance: about a screenful. Rows further down appear as you
+ *  scroll to them, without waiting for an entrance they'd never be seen playing. */
+const RISING_ROWS = 8;
+/** The stagger stops growing after this many steps, so a full screen settles in about 0.6s. */
+const LAST_STEP = 6;
 
 export default function HistoryScreen() {
   const insets = useSafeAreaInsets();
@@ -40,26 +47,30 @@ export default function HistoryScreen() {
       keyExtractor={(item) => item.id}
       contentContainerStyle={[styles.content, { paddingTop: insets.top + space.lg }]}
       ListHeaderComponent={
-        <Animated.View entering={rise(0)} style={styles.header}>
+        <Rise index={0} style={styles.header}>
           <Text style={styles.title}>History</Text>
           {items.length > 0 ? <IconButton icon="trash-outline" label="Clear history" onPress={confirmClear} /> : null}
-        </Animated.View>
+        </Rise>
       }
       ListEmptyComponent={
-        <Animated.View entering={fadeIn} style={styles.empty}>
+        <Rise index={1} style={styles.empty}>
           <Ionicons name="time-outline" size={44} color={colors.muted} />
           <Text style={styles.emptyTitle}>Nothing here yet</Text>
           <Text style={styles.emptyBody}>Videos and songs you download show up here. Tap one to play it.</Text>
-        </Animated.View>
+        </Rise>
       }
-      renderItem={({ item }) => (
-        <HistoryRow
-          item={item}
-          onOpen={() => openSaved(item.fileUri, () => again(item))}
-          onAgain={() => again(item)}
-          onRemove={() => remove(item.id)}
-        />
-      )}
+      renderItem={({ item, index }) => {
+        const row = (
+          <HistoryRow
+            item={item}
+            onOpen={() => openSaved(item.fileUri, () => again(item))}
+            onAgain={() => again(item)}
+            onRemove={() => remove(item.id)}
+          />
+        );
+        // The title rises first, then the rows one after another, like the Download tab.
+        return index < RISING_ROWS ? <Rise index={Math.min(index + 1, LAST_STEP)}>{row}</Rise> : row;
+      }}
       ItemSeparatorComponent={() => <View style={{ height: space.md }} />}
     />
   );
